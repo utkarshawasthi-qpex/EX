@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import { format } from 'date-fns'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { Create360SurveyModal } from '@/components/modules/feedback360/Create360SurveyModal'
@@ -13,6 +13,7 @@ import { PageShell } from '@/components/shared/PageShell'
 import type { Survey360, Survey360Source, Survey360Status } from '@/data/mock/surveys360'
 import { createAndSaveSurvey360, getSurveys360 } from '@/lib/surveys360Storage'
 import { isEmployeeContext } from '@/lib/userContext'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuButton })),
@@ -48,6 +49,8 @@ export default function ThreeSixtySurveysPage() {
   const [surveys, setSurveys] = useState<Survey360[]>([])
   const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const openCreateFromAgent = useCallback(() => setCreateOpen(true), [])
+  useExAgentCommand('open-create-360', openCreateFromAgent)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {

@@ -9,7 +9,7 @@ Catalog description: Use AI to classify open ended questions
 
 ## One-sentence summary
 
-Text analysis turns free-text survey answers into a ranked list of topics so people leaders can see **what employees are talking about**, **how often**, and **how they feel about it**, then read the actual comments behind any bar.
+Text analysis turns free-text survey answers into a ranked list of **topics** so people leaders can see **what employees are talking about** and **how often**, then read the comments. **Sentiment analysis** is an optional last step in widget creation.
 
 ---
 
@@ -19,12 +19,12 @@ Closed-ended scores (scorecard, eNPS, heatmap) tell you *how well* something is 
 
 Open-ended questions are where employees name the real issues — unclear direction, meeting load, pay, tools — but a raw dump of hundreds of comments is unreadable. HR Admins and people leaders need a structured view of that text so they can:
 
-1. See the themes that come up most often.
-2. Judge whether a theme is mostly a complaint, mixed, or a strength.
-3. Drill from a theme into the verbatim comments that created it.
+1. See the topics that come up most often.
+2. Optionally judge whether a topic is mostly a complaint, mixed, or a strength.
+3. Drill from a topic into the verbatim comments that created it.
 4. Take action from evidence, not from one anecdote.
 
-This widget is the dashboard’s answer to that job. Sentiment is **not a second widget**. It is a display mode of Text analysis, controlled by **Show sentiment**.
+Sentiment is **not a second catalog widget**. It is turned on in **step 3 (Sentiment analysis)** when creating Text analysis.
 
 ---
 
@@ -32,9 +32,9 @@ This widget is the dashboard’s answer to that job. Sentiment is **not a second
 
 | Role | What they use it for |
 |---|---|
-| HR Admin / People Analytics | Spot recurring themes after a pulse, engagement, onboarding, or exit survey |
+| HR Admin / People Analytics | Spot recurring topics after a pulse, engagement, onboarding, or exit survey |
 | People leader reading a shared dashboard | Understand what their population is saying, then open comments |
-| Action planning | Pick a high-volume or highly negative theme as the starting point for an initiative |
+| Action planning | Pick a high-volume or highly negative topic as the starting point for an initiative |
 
 Primary user of the dashboard remains the HR Admin. Employees do not see this widget while taking a survey.
 
@@ -46,16 +46,16 @@ Primary user of the dashboard remains the HR Admin. Employees do not see this wi
 
 **It is not:**
 
-- **Text report** — that widget lists verbatim comments with attribution. It does not classify themes.
+- **Text report** — that widget lists verbatim comments with attribution. It does not classify topics.
 - **Scorecard sentiment bars** — those are favorability splits on *closed-ended* marker scores (Unfavorable / Neutral / Favorable). Text analysis sentiment is Negative / Neutral / Positive on *open text*.
-- A word cloud. Themes are a ranked hierarchy, not a cloud of words.
-- A separate “Sentiment analysis” widget. Older product lists mentioned Sentiment as its own catalog item. In this prototype, sentiment lives inside Text analysis.
+- A word cloud. Topics are a ranked hierarchy, not a cloud of words.
+- A separate “Sentiment analysis” widget.
 
 ---
 
 ## Problem this solves
 
-HR Admins need to go from “we collected 368 comments” to “Leadership Communication is the top theme (42 mentions), mostly negative, and here are the comments about Unclear direction.”
+HR Admins need to go from “we collected 368 comments” to “Leadership Communication is the top topic (42 mentions), mostly negative, and here are the comments about Unclear direction.”
 
 ---
 
@@ -64,12 +64,7 @@ HR Admins need to go from “we collected 368 comments” to “Leadership Commu
 Prototype data: `mockTextAnalysisData` and `mockTextAnalysisComments` in `src/data/mock/analyticsData.ts`.  
 Component: `src/components/modules/analytics/widgets/TextAnalysisWidget.tsx`.
 
-Above the topic list, the widget shows two totals:
-
-- **Total comments** — number of open-ended responses classified for this question
-- **Topics identified** — number of topics with at least one mention
-
-Dashboard filters scale the comment total the same way they scale mention counts. Topics with zero mentions after filtering drop out of **Topics identified**.
+The widget header shows the analysis name as the title (teal), with the survey name and source question underneath.
 
 Each **topic** has:
 
@@ -93,34 +88,74 @@ Dashboard filters scale mention and sentiment counts the same way other widgets 
 
 ---
 
-## Display modes
+## Two modes
 
-Configured at widget create/edit time with **Show sentiment** (on by default).
+`config.showSentiment` is set in create-widget **step 3: Sentiment analysis**. It is off by default. There is no toggle on the widget itself.
 
-### Text analysis (Show sentiment off)
+### Text analysis only (`showSentiment` off)
 
-Use this when the question is “what are people talking about?”
+**Topics breakdown** — a ranked horizontal bar chart. Use **Topic** / **Sub-topic**, never “theme”.
 
-- Each topic is a row: name on the left, a horizontal bar on the right.
-- Bar length is proportional to mentions versus the largest topic.
-- The mention count sits on the bar.
-- A light track behind the bar makes shorter topics comparable.
-- Sub-topics use the same pattern, indented under the parent.
+- Teal widget title (the analysis name, e.g. “What employees like the most about the company/job”).
+- Survey name and source question under the title.
+- Summary strip: **Total responses**, **Topics** (count, with sub-topic count), **Top topic** (clickable).
+- Ranked rows: rank badge (top 3 filled), topic name, bar on a light track (navy → sky as volume drops), **Responses**, **Share** (% of all responses).
+- Topics with sub-topics have a chevron. Expanding shows each sub-topic as an indented row with its own thinner bar, responses, and share. The first topic with sub-topics is expanded by default.
+- Click any topic or sub-topic row to read its responses.
 
-This is the “key themes” view: volume first.
+No sentiment bars, no Topic map, no sentiment filter.
 
-### Text analysis with sentiment (Show sentiment on)
+### Sentiment analysis (`showSentiment` on)
 
-Use this when the question is “are they talking about this as a problem or a strength?”
+Summary strip at the top, four tiles:
 
-- Every topic and sub-topic uses the **same bar width**.
-- The bar is split into three colors: Negative (red), Neutral (amber), Positive (green).
-- Segment width is proportional to that sentiment’s share of the row.
-- Each segment shows its response count. The total mention count sits at the end of the bar.
-- A legend at the top explains the three colors.
-- If a sentiment has zero responses, that color is omitted from the bar.
+- **Responses analysed** — total (or the filtered sentiment’s count and its share), with the number of topics detected
+- **Overall sentiment** — one stacked Negative / Neutral / Positive bar for all responses, then each sentiment’s % and response count. No net sentiment score.
+- **Strongest topic** — highest net sentiment among topics with at least 10 responses
+- **Biggest concern** — lowest net sentiment among topics with at least 10 responses
 
-Equal-width bars keep the eye on mix, not volume. Volume is still readable from the total at the end of the row.
+Strongest topic and Biggest concern open that topic’s responses.
+
+Filters:
+
+- **Sentiment** — button group All / Negative / Neutral / Positive, each with its count. Choosing one sentiment **slices the analysis** to that sentiment only: comment counts, bars, and the topic map all use only those responses.
+- **Topic** — all topics, or one topic
+- **Sub-topic** — enabled after a topic is chosen
+
+Tabs:
+
+- **Sentiment by topic** — 100% stacked sentiment bar with Topic, Responses, and Net
+- **Topic map** — topic circles with sub-topic circles nested inside, plus a “How to read this map” panel
+
+There is no **View responses** button. Click a topic name, a bar segment, or a map circle to read comments.
+
+---
+
+## Sentiment by topic
+
+- Columns: **Topic**, **Responses**, the sentiment chart, **Net** (right-aligned).
+- The chart is a **100% stacked bar** per topic, always in the same order: Negative (red), Neutral (amber), Positive (green) — the same colors as the Scorecard sentiment bar. Each segment prints its percentage inside it; the three add up to 100%.
+- The Negative / Neutral / Positive legend is the header of the bar column, centred over the bars. Click a segment to open that sentiment’s responses.
+- **Net** = % positive − % negative (−100 to +100), colored green / amber / red.
+- Rows are ordered by responses, highest first. Headers are labels only (no sort arrows).
+- Click the topic name to open comments for the current filter.
+
+When the Sentiment filter is Negative (or Neutral / Positive), the chart switches to single-color bars of that sentiment’s count, and **Net** becomes **% of topic** — the share of that topic’s comments in that sentiment. Topics with zero comments in that sentiment are hidden.
+
+---
+
+## Topic map methodology
+
+Comments are classified into topics and sub-topics.
+
+- **Each large circle** = one topic, labelled at the top. Its **sub-topics are circles nested inside it** — no drill-in needed. Topics without sub-topics are a single solid circle.
+- **Size** = number of responses. Area scales with volume, so twice the area means twice the responses. Sub-topic circles are sized relative to each other within their topic.
+- **Color** = net sentiment (% positive − % negative) in five bands using the Scorecard / eNPS palette: −100 to −40 (deep red), −39 to −10 (red), −9 to +9 (amber), +10 to +39 (green), +40 to +100 (deep green). A topic circle’s outline and light tint use the topic’s overall score; each sub-topic circle is filled with its own score. The bands are listed as a legend.
+- Click a topic or sub-topic circle to read its responses. Hover shows the full name, count, and net score.
+- Circles are packed largest-first toward the centre; position carries no meaning.
+- A sentiment filter recalculates size and color from **only that sentiment’s comments**, so every bubble takes that sentiment’s color.
+
+This explanation is shown in a “How to read this map” panel beside the chart.
 
 ---
 
@@ -129,7 +164,8 @@ Equal-width bars keep the eye on mix, not volume. Volume is still readable from 
 Topics with sub-topics have a chevron. Expanding a topic reveals its sub-topics without leaving the widget.
 
 - Chevron expands or collapses. It does not open comments.
-- Clicking the topic name or anywhere on the bar opens comments.
+- Clicking the topic name opens comments for that row.
+- Clicking a sentiment segment opens that sentiment.
 - Sub-topic names are visually lighter than parent topics.
 - A topic with no sub-topics (e.g. Benefits) has no chevron.
 
@@ -137,23 +173,18 @@ Topics with sub-topics have a chevron. Expanding a topic reveals its sub-topics 
 
 ## Reading comments
 
-Clicking a topic name or its bar opens a modal titled with that topic or sub-topic.
+Clicking a topic name, bar, or map circle opens a modal titled with that topic or sub-topic.
 
 **Always:**
 
 - The modal lists the actual responses that contributed to that row.
 - The relevant topic/sub-topic phrase is highlighted in the comment text.
 
-**When Show sentiment is on:**
+When sentiment is on:
 
-- The modal opens on **All** comments for that row, regardless of where on the bar the user clicked.
+- The modal opens on the sentiment that was clicked, or the current Sentiment filter.
 - Pills at the top switch the list: **All**, **Negative**, **Neutral**, **Positive**, each with a count.
 - Every comment also shows its own sentiment label.
-- Switching pills filters the list in place. The user does not need to close the modal and click a different color.
-
-**When Show sentiment is off:**
-
-- The modal is a single list of all comments for that row. There are no sentiment pills.
 
 Close returns to the widget.
 
@@ -167,8 +198,8 @@ Add widget → **Text analysis**.
 |---|---|
 | Widget | Choose Text analysis |
 | Settings | Name and description |
-| Source | Pick one survey and deployment, then **one question** (single-select radios). Label is **Question**, not a multi-select list. |
-| Columns set | Confirms **Questions to analyse**. Toggle **Show sentiment** (defaults on). There is **no Widget size** control. |
+| Source | Pick one survey and deployment, then **one question** (single-select radios). Label is **Question**. |
+| Sentiment analysis | Toggle **Include sentiment analysis** (off by default). There is **no Widget size** control. |
 
 New Text analysis widgets are placed full width. Users can still resize on the canvas.
 
@@ -178,18 +209,18 @@ New Text analysis widgets are placed full width. Users can still resize on the c
 
 | Choice | Reason |
 |---|---|
-| Ranked bars, not a word cloud | Leaders compare volume. A ranked list answers “what came up most?” in one glance. |
-| Topics then sub-topics | A theme like Leadership Communication is too broad to act on. Sub-topics (Unclear direction, Town halls) are closer to an action. |
-| Sentiment as a toggle, not a second widget | Same themes, two questions: volume vs mix. Splitting them would duplicate the catalog and the source question. |
-| Equal-width sentiment bars | If bars also scaled by volume, a small-but-toxic theme would look unimportant. Mix is the job of this mode; total count still sits at the end. |
-| Whole-bar click + in-modal filters | Clicking a color used to trap the user in one sentiment. Opening All, then switching, matches how people actually read comments. |
-| One question per widget | Classification is per question. Mixing several open-enders into one theme list would hide which prompt produced the comment. |
+| Original list vs Sentiment views | Topic classification and sentiment mix are different jobs. Sentiment stays optional. |
+| Sentiment by topic + Topic map | Table for mix and volume; map for structure. Same data, two readings. |
+| Filter slices the analysis | “Show me negative” means counts, bars, and map are negative-only — not a highlight on the full mix. |
+| Three sentiments only | Negative / Neutral / Positive matches how comments are labeled. |
+| No View responses | Topic names, bars, and map circles already open comments. |
+| Topic, not Theme | Matches the taxonomy (Industry → Topic → Sub-topic) in Admin. |
 
 ---
 
 ## Default layout
 
-Full width, 9 grid rows (`w: 12`, `h: 9`) so the totals row and topic list fit without clipping.
+Full width, 16 grid rows (`w: 12`, `h: 16`) so filters, tabs, and the topic map fit.
 
 ---
 
@@ -197,26 +228,28 @@ Full width, 9 grid rows (`w: 12`, `h: 9`) so the totals row and topic list fit w
 
 | Widget | Relationship |
 |---|---|
-| Text report | Same source type (open text). Report shows raw quotes; Text analysis shows classified themes. |
-| Summary & Recommendations | May cite themes at a narrative level. Text analysis is the inspectable evidence underneath. |
+| Text report | Same source type (open text). Report shows raw quotes; Text analysis shows classified topics. |
+| Summary & Recommendations | May cite topics at a narrative level. Text analysis is the inspectable evidence underneath. |
 | Scorecard | Closed-ended marker scores. Complementary, not a substitute for comments. |
 
 ---
 
 ## Prototype notes
 
-- Theme classification and sentiment labels are mocked. There is no live NLP service in this prototype.
+- Topic classification and sentiment labels are mocked. There is no live NLP service in this prototype.
 - Comment text is generated from templates so lists are long enough to demo scrolling and highlighting. Real comments would be unique.
-- Widget title in the catalog is **Text analysis** even when Show sentiment is on.
+- Widget title in the catalog is **Text analysis**. Sentiment is optional (`config.showSentiment`).
 - `PRD.md` (EX-04) still describes an older concept: a word cloud plus a separate Sentiment catalog item. This document is the source of truth for the current widget.
 
 ---
 
 ## Acceptance check
 
-- Widget header shows **Total comments** and **Topics identified** above the topic list.
-- Topics sort by mention count; at least one topic has sub-topics and one does not.
-- Show sentiment off: proportional volume bars with counts on the bar; click opens all comments with highlighting.
-- Show sentiment on: equal-width three-color bars, segment counts, total at the end; click opens All comments; pills filter Negative / Neutral / Positive without closing the modal.
-- Chevron expands sub-topics; bar/name click does not toggle expand.
-- Create flow: question is single-select; Widget size is not shown; Show sentiment is present and defaults on.
+- Create flow last step is labeled **Sentiment analysis** and contains the include toggle.
+- Text analysis only: **Topics breakdown** horizontal bars with expandable sub-topics; no sentiment mix, map, or sentiment filter; no “theme” wording.
+- Sentiment on: **Sentiment by topic** and **Topic map**; filters Topic / Sub-topic / Sentiment; no View responses.
+- Sentiment filter slices counts, bars, map, and the Responses analysed tile to that sentiment.
+- Topic map nests sub-topic circles inside topic circles and shows the methodology panel (size = responses, color = net sentiment band).
+- Sentiment by topic is a labelled 100% stacked bar (Negative / Neutral / Positive) with Responses and right-aligned Net; legend centred over the bars.
+- Top of the sentiment widget shows Responses analysed, the Overall sentiment breakdown (no net score), Strongest topic and Biggest concern.
+- Labels say **Topic** / **Sub-topic**, not Theme / Sub-theme.

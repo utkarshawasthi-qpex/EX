@@ -21,6 +21,7 @@ export const widgetSurfaceClassName =
 
 type WidgetCardShellProps = {
   title: string
+  titleClassName?: string
   subtitle?: React.ReactNode
   showInfo?: boolean
   headerExtra?: React.ReactNode
@@ -34,6 +35,7 @@ type WidgetCardShellProps = {
 
 export function WidgetCardShell({
   title,
+  titleClassName,
   subtitle,
   showInfo = false,
   headerExtra,
@@ -73,7 +75,7 @@ export function WidgetCardShell({
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <WuHeading size="md" className="text-gray-900">
+            <WuHeading size="md" className={cn('text-gray-900', titleClassName)}>
               {title}
             </WuHeading>
             {subtitle && (

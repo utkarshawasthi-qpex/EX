@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import type { IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -20,6 +20,7 @@ import { actionPlanningTerminology as t } from '@/lib/actionPlans/terminology'
 import { deleteInitiative, getEmployeeName } from '@/lib/empowerIntegration/storage'
 import { getVisibleInitiatives } from '@/lib/empowerIntegration/visibility'
 import { getCurrentUser } from '@/lib/userContext'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
 import type { EmpowerInitiativeRecord } from '@/types/empowerIntegration'
 
 const WuButton = dynamic(
@@ -41,6 +42,8 @@ export default function ActionPlansListPage() {
   const [search, setSearch] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
+  const openCreateFromAgent = useCallback(() => setCreateOpen(true), [])
+  useExAgentCommand('open-create-initiative', openCreateFromAgent)
   const [deleteTarget, setDeleteTarget] = useState<EmpowerInitiativeRecord | null>(null)
 
   const initiatives = useMemo(() => {

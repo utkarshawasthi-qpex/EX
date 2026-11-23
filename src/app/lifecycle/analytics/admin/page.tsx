@@ -2,8 +2,9 @@
 
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { IWuTabItem } from '@npm-questionpro/wick-ui-lib'
+import { AgentAuditTab } from '@/components/modules/analytics/admin/AgentAuditTab'
 import { DownloadCenterTab } from '@/components/modules/analytics/admin/DownloadCenterTab'
 import { TextAnalysisTaxonomyTab } from '@/components/modules/analytics/admin/TextAnalysisTaxonomyTab'
 import { PageContent } from '@/components/shared/PageContent'
@@ -12,6 +13,8 @@ import { PageShell } from '@/components/shared/PageShell'
 import { mockDownloadJobs, type DownloadJob } from '@/data/mock/adminDownloads'
 import { mockTextAnalysisTaxonomy, type TaxonomyIndustry } from '@/data/mock/textAnalysisTaxonomy'
 import { isAdminContext } from '@/lib/userContext'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
+import type { ExAgentCommand } from '@/lib/exAgent'
 
 const WuTab = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuTab })),
@@ -23,6 +26,20 @@ export default function PortalAdminPage() {
   const [jobs, setJobs] = useState<DownloadJob[]>(mockDownloadJobs)
   const [industries, setIndustries] = useState<TaxonomyIndustry[]>(mockTextAnalysisTaxonomy)
   const [tab, setTab] = useState('download-center')
+  const [requestUpload, setRequestUpload] = useState(false)
+
+  const onAgentCommand = useCallback((command: ExAgentCommand) => {
+    if (command.type === 'open-admin-tab') {
+      setTab(command.tab)
+      return
+    }
+    if (command.type === 'open-upload-taxonomy') {
+      setTab('text-analysis')
+      setRequestUpload(true)
+    }
+  }, [])
+
+  useExAgentCommand(['open-admin-tab', 'open-upload-taxonomy'], onAgentCommand)
 
   useEffect(() => {
     if (!isAdminContext()) {
@@ -46,12 +63,26 @@ export default function PortalAdminPage() {
         Trigger: 'Text analysis',
         Content: (
           <div className="pt-4">
-            <TextAnalysisTaxonomyTab industries={industries} onChange={setIndustries} />
+            <TextAnalysisTaxonomyTab
+              industries={industries}
+              onChange={setIndustries}
+              requestUpload={requestUpload}
+              onRequestUploadHandled={() => setRequestUpload(false)}
+            />
+          </div>
+        ),
+      },
+      {
+        value: 'agent-audit',
+        Trigger: 'Agent audit log',
+        Content: (
+          <div className="pt-4">
+            <AgentAuditTab />
           </div>
         ),
       },
     ],
-    [industries, jobs],
+    [industries, jobs, requestUpload],
   )
 
   if (!isAdminContext()) {

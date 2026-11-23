@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -21,6 +21,7 @@ import {
 } from '@/data/mock-studies';
 import { useRosterStore } from '@/lib/rosterStore';
 import { useStudiesStore } from '@/lib/studiesStore';
+import { useExAgentCommand } from '@/lib/useExAgentCommand';
 import { formatStudyDate } from '@/data/mock-utils';
 import type { LifecycleSurvey } from '@/types';
 
@@ -203,6 +204,8 @@ export function StudiesListPage() {
   );
   const [folder, setFolder] = useState(folders[0]);
   const [createOpen, setCreateOpen] = useState(false);
+  const openCreateFromAgent = useCallback(() => setCreateOpen(true), []);
+  useExAgentCommand('open-create-survey', openCreateFromAgent);
   const [useExistingOpen, setUseExistingOpen] = useState(false);
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [studyToDelete, setStudyToDelete] = useState<Study | null>(null);

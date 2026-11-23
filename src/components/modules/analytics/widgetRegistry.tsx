@@ -68,7 +68,7 @@ export const WIDGET_CATALOG: WidgetCatalogItem[] = [
     type: 'text_analysis',
     title: 'Text analysis',
     description: 'Use AI to classify open ended questions',
-    defaultWidth: 'half',
+    defaultWidth: 'full',
     thumbnailClass: 'bg-purple-100',
   },
   {

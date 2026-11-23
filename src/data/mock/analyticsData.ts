@@ -487,6 +487,12 @@ function buildTextAnalysisComments(): TextAnalysisComment[] {
 
 export const mockTextAnalysisComments = buildTextAnalysisComments()
 
+export const mockTextAnalysisSource = {
+  title: 'What employees like the most about the company/job',
+  surveyName: 'Employee Survey 2024',
+  question: 'Q12. If you could make one key change to your work in 2024, what would that be?',
+}
+
 export const mockTextReportData = {
   surveyName: 'Workplace Culture',
   responses: [

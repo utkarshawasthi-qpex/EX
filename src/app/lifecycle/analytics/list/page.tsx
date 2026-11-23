@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import { format } from 'date-fns'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { DashboardShareModal } from '@/components/modules/analytics/DashboardShareModal'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -24,6 +24,8 @@ import {
 } from '@/components/modules/analytics/DashboardFilterScopeCheckboxes'
 import { canCreatePortalDashboard, normalizeDashboardFilterScope } from '@/lib/portalAccess'
 import { usePortalSettings } from '@/lib/portalSettingsStore'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
+import type { ExAgentCommand } from '@/lib/exAgent'
 import { cn } from '@/lib/utils'
 import type { Dashboard, DashboardAccess } from '@/types'
 
@@ -262,6 +264,16 @@ export default function DashboardListPage() {
   const [allDashboards, setAllDashboards] = useState<Dashboard[]>(() => loadDashboards())
   const [selectedDashboardIds, setSelectedDashboardIds] = useState<Set<string>>(new Set())
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+
+  const onAgentCommand = useCallback((command: ExAgentCommand) => {
+    if (command.type === 'open-create-dashboard') setIsCreateOpen(true)
+    if (command.type === 'search-dashboards') setFilterQuery(command.query)
+    if (command.type === 'reload-dashboards') setAllDashboards(loadDashboards())
+  }, [])
+  useExAgentCommand(
+    ['open-create-dashboard', 'search-dashboards', 'reload-dashboards'],
+    onAgentCommand,
+  )
   const [sharingDashboard, setSharingDashboard] = useState<Dashboard | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)

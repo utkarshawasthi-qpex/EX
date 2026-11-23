@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -21,6 +21,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { getVisibleCustomFields, type DirectoryCustomField } from '@/data/mock-custom-fields'
 import { useRosterStore } from '@/lib/rosterStore'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
+import type { ExAgentCommand } from '@/lib/exAgent'
 import {
   employeeMatchesFilterGroups,
   type EmployeeFilterGroup,
@@ -408,6 +410,16 @@ export function ManageEmployeeListPage() {
   const [view, setView] = useState<DirectoryView>('list')
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
+
+  const onAgentCommand = useCallback((command: ExAgentCommand) => {
+    if (command.type !== 'search-employees') return
+    setPrimaryTab('Employees')
+    setSecondaryTab('list')
+    setSearchInput(command.query)
+    setAppliedSearch(command.query)
+    setPage(1)
+  }, [])
+  useExAgentCommand('search-employees', onAgentCommand)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [portalSubdomain, setPortalSubdomain] = useState(DEFAULT_PORTAL_SUBDOMAIN)
   const [editingPortal, setEditingPortal] = useState(false)
@@ -429,7 +441,16 @@ export function ManageEmployeeListPage() {
     return employees.filter((employee) => {
       if (query) {
         const name = getEmployeeDisplayName(employee).toLowerCase()
-        if (!name.includes(query) && !employee.email.toLowerCase().includes(query)) return false
+        const haystack = [
+          name,
+          employee.email,
+          employee.department,
+          employee.location,
+          employee.jobTitle,
+        ]
+          .join(' ')
+          .toLowerCase()
+        if (!haystack.includes(query)) return false
       }
       return employeeMatchesFilterGroups(employee, appliedFilterGroups)
     })

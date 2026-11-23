@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import { format } from 'date-fns'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
 import { PageCard } from '@/components/shared/PageCard'
 import { PageContent } from '@/components/shared/PageContent'
@@ -12,6 +12,8 @@ import { PageShell } from '@/components/shared/PageShell'
 import { CreateSurveyModal } from '@/components/modules/lifecycle/CreateSurveyModal'
 import { getSurveys } from '@/lib/mockDb'
 import { isEmployeeContext } from '@/lib/userContext'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
+import type { ExAgentCommand } from '@/lib/exAgent'
 import type { LifecycleSurvey, SurveyStatus, SurveyType } from '@/types'
 
 type StatusFilterOption = {
@@ -162,6 +164,15 @@ export default function LifecycleSurveysPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>(STATUS_OPTIONS[0])
   const [page, setPage] = useState(1)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+
+  const onAgentCommand = useCallback((command: ExAgentCommand) => {
+    if (command.type === 'open-create-survey') setIsCreateModalOpen(true)
+    if (command.type === 'search-surveys') {
+      setSearch(command.query)
+      setPage(1)
+    }
+  }, [])
+  useExAgentCommand(['open-create-survey', 'search-surveys'], onAgentCommand)
   const [surveys, setSurveys] = useState<LifecycleSurvey[]>(() => getSurveys())
 
   useEffect(() => {

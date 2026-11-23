@@ -50,6 +50,9 @@ import {
   getDashboardFilterFields,
 } from '@/lib/portalAccess'
 import { usePortalSettings } from '@/lib/portalSettingsStore'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
+import type { ExAgentCommand } from '@/lib/exAgent'
+import { FOCUS_WIDGET_EVENT, publishDashboardContext } from '@/lib/agent/context'
 
 const GridLayoutWithWidth = WidthProvider(ReactGridLayout)
 
@@ -129,6 +132,56 @@ export default function DashboardCanvasPage() {
   const [takeActionFocus, setTakeActionFocus] = useState<TakeActionFocus | null>(null)
   const [takeActionOpen, setTakeActionOpen] = useState(false)
 
+  const [highlightWidgetId, setHighlightWidgetId] = useState<string | null>(null)
+
+  const onAgentCommand = useCallback(
+    (command: ExAgentCommand) => {
+      if (command.type === 'open-add-widget') setIsAddWidgetOpen(true)
+      if (command.type === 'open-export-ppt') setExportModalOpen(true)
+      if (command.type === 'open-share-dashboard') setShareModalOpen(true)
+      if (command.type === 'open-dashboard-filters') {
+        setFilterScope('dashboard')
+        setIsFilterOpen(true)
+      }
+      if (command.type === 'reload-dashboard' && command.dashboardId === dashboardId) {
+        const loaded = getDashboardById(dashboardId)
+        if (!loaded) return
+        const storedTabs = getDashboardTabs(dashboardId)
+        const widgetMap: Record<string, DashboardWidget[]> = {}
+        storedTabs.forEach((tab) => {
+          widgetMap[tab.id] = getDashboardWidgets(dashboardId, tab.id)
+        })
+        allTabWidgetsRef.current = widgetMap
+        setDashboard(loaded)
+        setTabs(storedTabs)
+        setAllTabWidgets(widgetMap)
+        const next =
+          command.tabId && storedTabs.some((tab) => tab.id === command.tabId)
+            ? command.tabId
+            : storedTabs.some((tab) => tab.id === activeTabId)
+              ? activeTabId
+              : (storedTabs[0]?.id ?? '')
+        const savedLayout = loadDashboardTabLayout(dashboardId, next)
+        const tabWidgets = widgetMap[next] ?? []
+        setActiveTabId(next)
+        setWidgetContentHeights({})
+        setCurrentLayout(savedLayout ? syncLayoutWithWidgets(tabWidgets, savedLayout) : buildGridLayout(tabWidgets))
+      }
+      if (command.type === 'apply-filters' && command.dashboardId === dashboardId) {
+        setDashboardFilters(command.filters)
+      }
+      if (command.type === 'clear-filters' && command.dashboardId === dashboardId) {
+        setDashboardFilters([])
+        setTabFiltersByTab({})
+      }
+    },
+    [activeTabId, dashboardId],
+  )
+  useExAgentCommand(
+    ['open-add-widget', 'open-export-ppt', 'open-share-dashboard', 'open-dashboard-filters', 'reload-dashboard', 'apply-filters', 'clear-filters'],
+    onAgentCommand,
+  )
+
   useEffect(() => {
     if (typeof window === 'undefined') return
 
@@ -180,6 +233,41 @@ export default function DashboardCanvasPage() {
     () => mergeActiveFilters(dashboardFilters, tabFilters),
     [dashboardFilters, tabFilters],
   )
+
+  useEffect(() => {
+    if (!dashboard || !activeTab) return
+    publishDashboardContext({
+      dashboardId,
+      tabId: activeTab.id,
+      tabName: activeTab.name,
+      widgets: uniqueWidgets.map((widget) => ({ id: widget.id, type: widget.type, title: widget.title })),
+      filters: activeFilters,
+    })
+  }, [activeFilters, activeTab, dashboard, dashboardId, uniqueWidgets])
+
+  useEffect(() => () => publishDashboardContext(null), [])
+
+  useEffect(() => {
+    if (!layoutReady) return
+    function focusWidget(widgetId: string | null) {
+      if (!widgetId) return
+      const node = document.querySelector(`[data-widget-id="${widgetId}"]`)
+      if (!node) return
+      node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      setHighlightWidgetId(widgetId)
+      window.setTimeout(() => setHighlightWidgetId(null), 2400)
+    }
+    const fromUrl = new URLSearchParams(window.location.search).get('widget')
+    const initial = window.setTimeout(() => focusWidget(fromUrl), 300)
+    function onFocus(event: Event) {
+      focusWidget((event as CustomEvent<string>).detail)
+    }
+    window.addEventListener(FOCUS_WIDGET_EVENT, onFocus)
+    return () => {
+      window.clearTimeout(initial)
+      window.removeEventListener(FOCUS_WIDGET_EVENT, onFocus)
+    }
+  }, [layoutReady])
 
   const capabilities = useMemo(() => {
     if (!dashboard) return null
@@ -788,7 +876,14 @@ export default function DashboardCanvasPage() {
                 isDraggable={capabilities?.canEdit ?? false}
               >
                 {uniqueWidgets.map((widget) => (
-                  <div key={widget.id} className="widget-grid-item">
+                  <div
+                    key={widget.id}
+                    data-widget-id={widget.id}
+                    className={cn(
+                      'widget-grid-item rounded-lg transition-shadow duration-500',
+                      highlightWidgetId === widget.id && 'ring-2 ring-[#1A73E8] ring-offset-2',
+                    )}
+                  >
                     <DashboardWidgetProvider
                       reportWidgetHeight={(heightPx) =>
                         registerWidgetContentHeight(widget.id, heightPx)

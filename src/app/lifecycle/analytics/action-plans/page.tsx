@@ -28,6 +28,7 @@ import { actionPlanningTerminology as t } from '@/lib/actionPlans/terminology'
 import { cn } from '@/lib/utils'
 import { EMPOWER_DATA_CHANGED_EVENT, notifyEmpowerDataChanged } from '@/lib/empowerEvents'
 import { getCurrentUser } from '@/lib/userContext'
+import { useExAgentCommand } from '@/lib/useExAgentCommand'
 import type { EmpowerInitiativeRecord } from '@/types/empowerIntegration'
 import type { UpcomingTask } from '@/lib/empowerIntegration/storage'
 
@@ -49,6 +50,8 @@ type TaskView = 'date' | 'initiative'
 export default function ActionPlansOverviewPage() {
   const [initiatives, setInitiatives] = useState<EmpowerInitiativeRecord[]>([])
   const [createOpen, setCreateOpen] = useState(false)
+  const openCreateFromAgent = useCallback(() => setCreateOpen(true), [])
+  useExAgentCommand('open-create-initiative', openCreateFromAgent)
   const [taskView, setTaskView] = useState<TaskView>('date')
   const user = getCurrentUser()
 

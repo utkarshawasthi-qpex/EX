@@ -944,6 +944,11 @@ export function AddWidgetModal({
         index === 3 ? { ...stepItem, label: 'Segment' } : stepItem,
       )
     }
+    if (selectedType === 'text_analysis') {
+      return WIDGET_STEPS.map((stepItem, index) =>
+        index === 3 ? { ...stepItem, label: 'Sentiment analysis' } : stepItem,
+      )
+    }
     return WIDGET_STEPS
   }, [isSummaryFlow, selectedType])
   const maxStep = flowSteps.length - 1
@@ -1308,24 +1313,32 @@ export function AddWidgetModal({
       )
     }
 
-    if (selectedType === 'text_analysis' || selectedType === 'text_report') {
+    if (selectedType === 'text_analysis') {
+      return (
+        <div className="space-y-4">
+          <WuText size="sm" as="p" className="text-gray-600">
+            Sentiment analysis is optional. Leave it off to show classified topics. Turn it on to add
+            Sentiment by topic and Topic map.
+          </WuText>
+          <FieldRow label="Sentiment analysis" align="center">
+            <WuToggle
+              checked={(widgetConfig.showSentiment as boolean | undefined) ?? false}
+              onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
+              Label="Include sentiment analysis"
+            />
+          </FieldRow>
+        </div>
+      )
+    }
+
+    if (selectedType === 'text_report') {
       const openTextQuestions = selectedQuestionObjects.filter((question) => question.type === 'open_text')
       return (
-        <>
-          <FieldRow label="Questions to analyse">
-            <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-              {renderSelectedQuestionsText(openTextQuestions.length > 0 ? openTextQuestions : selectedQuestionObjects)}
-            </div>
-          </FieldRow>
-          {selectedType === 'text_analysis' && (
-            <FieldRow label="Show sentiment">
-              <WuToggle
-                checked={(widgetConfig.showSentiment as boolean | undefined) ?? true}
-                onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
-              />
-            </FieldRow>
-          )}
-        </>
+        <FieldRow label="Questions to analyse">
+          <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+            {renderSelectedQuestionsText(openTextQuestions.length > 0 ? openTextQuestions : selectedQuestionObjects)}
+          </div>
+        </FieldRow>
       )
     }
 

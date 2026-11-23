@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { ExAppHeader } from '@/components/studies/ExAppHeader'
 import { AppFooter } from '@/components/shared/AppFooter'
+import { ExAgent } from '@/components/ex-agent/ExAgent'
 import { AnalyticsPortalShell } from '@/components/shared/AnalyticsPortalShell'
 import { LifecycleSidebar } from '@/components/shared/LifecycleSidebar'
 import { isEmployeeListPath, isExLandingPath } from '@/lib/app-header'
@@ -77,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ExAppHeader />
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
         </div>
+        <ExAgent />
       </>
     )
   }
@@ -86,6 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <>
         <WuToast />
         <AnalyticsPortalShell>{children}</AnalyticsPortalShell>
+        <ExAgent />
       </>
     )
   }
@@ -100,6 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </ChromeShell>
       )}
+      <ExAgent />
     </>
   )
 }

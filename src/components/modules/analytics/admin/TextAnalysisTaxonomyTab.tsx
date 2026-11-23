@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
@@ -69,9 +69,13 @@ function matchesQuery(name: string, query: string) {
 export function TextAnalysisTaxonomyTab({
   industries,
   onChange,
+  requestUpload = false,
+  onRequestUploadHandled,
 }: {
   industries: TaxonomyIndustry[]
   onChange: (industries: TaxonomyIndustry[]) => void
+  requestUpload?: boolean
+  onRequestUploadHandled?: () => void
 }) {
   const { showToast } = useWuShowToast()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -82,6 +86,12 @@ export function TextAnalysisTaxonomyTab({
   const [openTopicIds, setOpenTopicIds] = useState<string[]>([])
   const [uploadOpen, setUploadOpen] = useState(false)
   const [stagedFile, setStagedFile] = useState<File | null>(null)
+
+  useEffect(() => {
+    if (!requestUpload) return
+    setUploadOpen(true)
+    onRequestUploadHandled?.()
+  }, [onRequestUploadHandled, requestUpload])
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null)
   const [addName, setAddName] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)

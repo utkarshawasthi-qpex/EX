@@ -41,6 +41,27 @@ import {
 import { preventModalDismiss } from '@/lib/modalProps'
 import { getCurrentUser } from '@/lib/userContext'
 import { cn } from '@/lib/utils'
+import {
+  estimateAdvancedCreditsRequired,
+  getAiCreditsBalance,
+  rechargeAiCredits,
+} from '@/data/mock/aiCredits'
+import {
+  DEFAULT_ADVANCED_DRAFT,
+  TEXT_ANALYSIS_ADVANCED_STEPS,
+  TEXT_ANALYSIS_LITE_STEPS,
+  TEXT_ANALYSIS_PACKAGE_STEPS,
+  AiCreditsFooterBar,
+  TextAnalysisAdvancedModelSetup,
+  TextAnalysisOpenTextQuestionList,
+  TextAnalysisPackageChooser,
+  TextAnalysisSentimentStep,
+  buildAdvancedConfig,
+  isAdvancedModelValid,
+  type TextAnalysisAdvancedDraft,
+  type TextAnalysisPackage,
+} from '@/components/modules/analytics/TextAnalysisCreatePanels'
+import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuButton })),
@@ -115,7 +136,7 @@ type AddWidgetModalProps = {
   onOpenChange: (open: boolean) => void
   currentLayout: Layout
   tabWidgets: DashboardWidget[]
-  onWidgetAdd: (config: AddWidgetConfig) => void
+  onWidgetAdd: (config: AddWidgetConfig | AddWidgetConfig[]) => void
 }
 
 const WIDGET_STEPS = [
@@ -929,9 +950,17 @@ export function AddWidgetModal({
   const [responseRateCriteria, setResponseRateCriteria] = useState<ResponseRateCriteriaRow[]>([
     emptyResponseRateCriteria(),
   ])
+  const [textAnalysisPackage, setTextAnalysisPackage] = useState<TextAnalysisPackage | null>(null)
+  const [advancedDraft, setAdvancedDraft] =
+    useState<TextAnalysisAdvancedDraft>(DEFAULT_ADVANCED_DRAFT)
+  const [aiCredits, setAiCredits] = useState(() => getAiCreditsBalance())
+  const { showToast } = useWuShowToast()
 
   const isSummaryFlow = selectedType === 'summary'
   const isResponseRateFlow = selectedType === 'response_rate'
+  const isTextAnalysisFlow = selectedType === 'text_analysis'
+  const isTextLiteFlow = isTextAnalysisFlow && textAnalysisPackage === 'lite'
+  const isTextAdvancedFlow = isTextAnalysisFlow && textAnalysisPackage === 'advanced'
   const flowSteps = useMemo(() => {
     if (isSummaryFlow) return SUMMARY_STEPS
     if (isDriverAnalysisType(selectedType)) {
@@ -945,12 +974,12 @@ export function AddWidgetModal({
       )
     }
     if (selectedType === 'text_analysis') {
-      return WIDGET_STEPS.map((stepItem, index) =>
-        index === 3 ? { ...stepItem, label: 'Sentiment analysis' } : stepItem,
-      )
+      if (textAnalysisPackage === 'lite') return TEXT_ANALYSIS_LITE_STEPS
+      if (textAnalysisPackage === 'advanced') return TEXT_ANALYSIS_ADVANCED_STEPS
+      return TEXT_ANALYSIS_PACKAGE_STEPS
     }
     return WIDGET_STEPS
-  }, [isSummaryFlow, selectedType])
+  }, [isSummaryFlow, selectedType, textAnalysisPackage])
   const maxStep = flowSteps.length - 1
   const dataWidgetsOnTab = getDataWidgets(tabWidgets)
 
@@ -971,6 +1000,10 @@ export function AddWidgetModal({
   const selectedQuestionObjects = selectedSurvey?.questions.filter((question) =>
     selectedQuestions.includes(question.id),
   ) ?? []
+  const openTextQuestions = useMemo(
+    () => selectedSurvey?.questions.filter((question) => question.type === 'open_text') ?? [],
+    [selectedSurvey],
+  )
   const needsQuestions = widgetNeedsQuestions(selectedType)
   const standardSourceValid =
     Boolean(selectedSurveyId) && (!needsQuestions || selectedQuestions.length > 0)
@@ -985,17 +1018,47 @@ export function AddWidgetModal({
   const driverStepValid =
     !isDriverAnalysisType(selectedType) ||
     (Boolean(driverOutcomeId) && driverMetricIds.length >= MIN_DRIVER_PLOT_POINTS)
-  const canContinue =
+  const showSentiment = Boolean(widgetConfig.showSentiment)
+  const textLiteCanContinue =
     (step === 0 && Boolean(selectedType)) ||
-    (isSummaryFlow && step === 1 && widgetName.trim().length > 0) ||
-    (isSummaryFlow && step === 2 && dataWidgetsOnTab.length > 0) ||
-    (!isSummaryFlow && step === 1 && widgetName.trim().length > 0) ||
-    (!isSummaryFlow && step === 2 && sourceValid) ||
-    (!isSummaryFlow &&
-      step === 3 &&
-      sourceValid &&
+    (step === 1 && textAnalysisPackage === 'lite') ||
+    (step === 2 && widgetName.trim().length > 0) ||
+    (step === 3 && Boolean(selectedSurveyId) && selectedQuestions.length === 1) ||
+    (step === 4 && Boolean(selectedSurveyId) && selectedQuestions.length === 1)
+  const advancedCreditsRequired = estimateAdvancedCreditsRequired({
+    questionCount: selectedQuestions.length,
+    responseCount: selectedSurvey?.responseCount ?? 0,
+  })
+  const textAdvancedCanContinue =
+    (step === 0 && Boolean(selectedType)) ||
+    (step === 1 && textAnalysisPackage === 'advanced' && aiCredits > 0) ||
+    (step === 2 && widgetName.trim().length > 0) ||
+    (step === 3 &&
+      Boolean(selectedSurveyId) &&
+      Boolean(selectedDeployment) &&
+      selectedQuestions.length > 0) ||
+    (step === 4 &&
       widgetName.trim().length > 0 &&
-      driverStepValid)
+      selectedQuestions.length > 0 &&
+      isAdvancedModelValid(advancedDraft) &&
+      advancedCreditsRequired > 0 &&
+      advancedCreditsRequired <= aiCredits)
+  const canContinue = isTextLiteFlow
+    ? textLiteCanContinue
+    : isTextAdvancedFlow
+      ? textAdvancedCanContinue
+      : isTextAnalysisFlow
+        ? (step === 0 && Boolean(selectedType)) || (step === 1 && textAnalysisPackage !== null)
+        : (step === 0 && Boolean(selectedType)) ||
+          (isSummaryFlow && step === 1 && widgetName.trim().length > 0) ||
+          (isSummaryFlow && step === 2 && dataWidgetsOnTab.length > 0) ||
+          (!isSummaryFlow && step === 1 && widgetName.trim().length > 0) ||
+          (!isSummaryFlow && step === 2 && sourceValid) ||
+          (!isSummaryFlow &&
+            step === 3 &&
+            sourceValid &&
+            widgetName.trim().length > 0 &&
+            driverStepValid)
 
   const resetModalState = useCallback(() => {
     const defaultSurvey = getDefaultSurvey(surveys)
@@ -1014,11 +1077,29 @@ export function AddWidgetModal({
     setResponseRateSegment('none')
     setResponseRateValues([])
     setResponseRateCriteria([emptyResponseRateCriteria()])
+    setTextAnalysisPackage(null)
+    setAdvancedDraft(DEFAULT_ADVANCED_DRAFT)
+    setAiCredits(getAiCreditsBalance())
   }, [surveys])
 
   useEffect(() => {
     if (open) resetModalState()
   }, [open, resetModalState])
+
+  function handleSelectTextPackage(pkg: TextAnalysisPackage) {
+    setTextAnalysisPackage(pkg)
+    setSelectedQuestions([])
+    setWidgetDescription('')
+    setAdvancedDraft(DEFAULT_ADVANCED_DRAFT)
+    setWidgetConfig({})
+    setWidgetName(pkg === 'advanced' ? 'New text analysis' : getWidgetDisplayName('text_analysis'))
+  }
+
+  function handleRechargeAiCredits() {
+    const next = rechargeAiCredits(10_000)
+    setAiCredits(next)
+    showToast({ variant: 'success', message: 'AI credits recharged' })
+  }
 
   function handleModalOpenChange(nextOpen: boolean) {
     if (!nextOpen) resetModalState()
@@ -1031,6 +1112,8 @@ export function AddWidgetModal({
     setWidgetName(type === 'summary' ? 'Summary & Recommendations' : getWidgetDisplayName(type))
     setWidgetDescription('')
     setSelectedQuestions([])
+    setTextAnalysisPackage(null)
+    setAdvancedDraft(DEFAULT_ADVANCED_DRAFT)
     if (isDriverAnalysisType(type)) {
       const eligible = getEligibleDriverMetrics()
       const defaultOutcome = eligible.find((m) => m.kind === 'marker') ?? eligible[0]
@@ -1081,6 +1164,58 @@ export function AddWidgetModal({
     }
 
     if (!selectedSurvey) return
+
+    if (selectedType === 'text_analysis') {
+      const baseName = widgetName.trim() || 'Text analysis'
+      const questionIds =
+        textAnalysisPackage === 'advanced' ? selectedQuestions : selectedQuestions.slice(0, 1)
+      if (questionIds.length === 0) return
+      if (textAnalysisPackage === 'advanced' && aiCredits <= 0) {
+        showToast({ variant: 'error', message: 'Recharge AI credits to create Advanced text analysis' })
+        return
+      }
+
+      const sharedConfig =
+        textAnalysisPackage === 'advanced'
+          ? buildAdvancedConfig(advancedDraft, showSentiment)
+          : {
+              analysisMode: 'lite' as const,
+              showSentiment,
+            }
+
+      const configs: AddWidgetConfig[] = questionIds.map((questionId) => {
+        const question = selectedSurvey.questions.find((item) => item.id === questionId)
+        return {
+          type: 'text_analysis',
+          title: baseName,
+          description: widgetDescription,
+          surveyId: selectedSurveyId,
+          width: 'full',
+          config: {
+            description: widgetDescription,
+            surveyId: selectedSurveyId,
+            deployment: selectedDeployment,
+            questions: [questionId],
+            questionLabel: question?.text,
+            ...sharedConfig,
+          },
+        }
+      })
+      onWidgetAdd(configs.length === 1 ? configs[0] : configs)
+
+      showToast({
+        variant: 'success',
+        message:
+          questionIds.length > 1
+            ? `${questionIds.length} Text analysis widgets added`
+            : textAnalysisPackage === 'advanced'
+              ? 'Advanced Text analysis widget added'
+              : 'Lite Text analysis widget added',
+      })
+      handleModalOpenChange(false)
+      return
+    }
+
     onWidgetAdd({
       type: selectedType,
       title: widgetName.trim() || getWidgetDisplayName(selectedType),
@@ -1116,7 +1251,7 @@ export function AddWidgetModal({
   }
 
   function toggleQuestion(questionId: string) {
-    if (selectedType === 'text_analysis') {
+    if (selectedType === 'text_analysis' && textAnalysisPackage !== 'advanced') {
       setSelectedQuestions([questionId])
       return
     }
@@ -1313,24 +1448,6 @@ export function AddWidgetModal({
       )
     }
 
-    if (selectedType === 'text_analysis') {
-      return (
-        <div className="space-y-4">
-          <WuText size="sm" as="p" className="text-gray-600">
-            Sentiment analysis is optional. Leave it off to show classified topics. Turn it on to add
-            Sentiment by topic and Topic map.
-          </WuText>
-          <FieldRow label="Sentiment analysis" align="center">
-            <WuToggle
-              checked={(widgetConfig.showSentiment as boolean | undefined) ?? false}
-              onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
-              Label="Include sentiment analysis"
-            />
-          </FieldRow>
-        </div>
-      )
-    }
-
     if (selectedType === 'text_report') {
       const openTextQuestions = selectedQuestionObjects.filter((question) => question.type === 'open_text')
       return (
@@ -1362,6 +1479,46 @@ export function AddWidgetModal({
     )
   }
 
+  function renderSurveyPickerColumn() {
+    return (
+      <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+        <WuText size="sm" as="p" className="mb-2 font-semibold text-gray-800">
+          Survey
+        </WuText>
+        <WuInput
+          value={surveySearch}
+          placeholder="Search surveys"
+          onChange={(event) => setSurveySearch(event.target.value)}
+        />
+        <div className="mt-3 max-h-[320px] space-y-1 overflow-y-auto">
+          {filteredSurveys.map((survey) => {
+            const isSelected = survey.id === selectedSurveyId
+            return (
+              <button
+                key={survey.id}
+                type="button"
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors',
+                  isSelected
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-gray-700 hover:bg-gray-50',
+                )}
+                onClick={() => handleSurveySelect(survey.id)}
+              >
+                <span className="truncate font-medium">{survey.title}</span>
+              </button>
+            )
+          })}
+          {filteredSurveys.length === 0 && (
+            <WuText size="sm" as="p" className="px-3 py-4 text-gray-500">
+              No surveys found
+            </WuText>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   function renderStepContent() {
     if (step === 0) {
       return (
@@ -1379,6 +1536,178 @@ export function AddWidgetModal({
           </div>
         </>
       )
+    }
+
+    if (isTextAnalysisFlow) {
+      if (step === 1) {
+        return (
+          <TextAnalysisPackageChooser
+            selected={textAnalysisPackage}
+            aiCredits={aiCredits}
+            onSelect={handleSelectTextPackage}
+            onRecharge={handleRechargeAiCredits}
+          />
+        )
+      }
+
+      if (isTextLiteFlow) {
+        if (step === 2) {
+          return (
+            <div className="space-y-5">
+              <FieldRow label="Name">
+                <div className="space-y-1">
+                  <WuInput
+                    value={widgetName}
+                    placeholder="Enter name"
+                    maxLength={100}
+                    onChange={(event) => setWidgetName(event.target.value.slice(0, 100))}
+                  />
+                  <div className="text-right text-xs text-gray-400">{widgetName.length}/100</div>
+                </div>
+              </FieldRow>
+              <FieldRow label="Description">
+                <WuTextarea
+                  rows={4}
+                  value={widgetDescription}
+                  placeholder="Optional description"
+                  onChange={(event) => setWidgetDescription(event.target.value)}
+                />
+              </FieldRow>
+            </div>
+          )
+        }
+
+        if (step === 3) {
+          return (
+            <div className="grid min-h-[360px] grid-cols-[34%_66%] gap-4">
+              {renderSurveyPickerColumn()}
+              <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <FieldRow label="Deployment" align="start">
+                  <WuSelect
+                    data={MOCK_DEPLOYMENTS}
+                    accessorKey={{ value: 'value', label: 'label' }}
+                    value={MOCK_DEPLOYMENTS.find(
+                      (deployment) => deployment.value === selectedDeployment,
+                    )}
+                    onSelect={(value) => setSelectedDeployment((value as SelectOption).value)}
+                    variant="outlined"
+                  />
+                </FieldRow>
+                <TextAnalysisOpenTextQuestionList
+                  questions={openTextQuestions}
+                  selectedIds={selectedQuestions}
+                  multi={false}
+                  onToggle={toggleQuestion}
+                />
+              </div>
+            </div>
+          )
+        }
+
+        if (step === 4) {
+          return (
+            <div className="mx-auto max-w-xl space-y-4 py-2">
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">Sentiment analysis</h2>
+                <p className="mt-1 text-sm text-gray-600">
+                  Optional for Lite. You can leave this off and still get classified topics.
+                </p>
+              </div>
+              <TextAnalysisSentimentStep
+                showSentiment={showSentiment}
+                onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
+              />
+            </div>
+          )
+        }
+      }
+
+      if (isTextAdvancedFlow) {
+        if (step === 2) {
+          return (
+            <div className="space-y-5">
+              <FieldRow label="Name">
+                <div className="space-y-1">
+                  <WuInput
+                    value={widgetName}
+                    placeholder="Enter name"
+                    maxLength={100}
+                    onChange={(event) => setWidgetName(event.target.value.slice(0, 100))}
+                  />
+                  <div className="text-right text-xs text-gray-400">{widgetName.length}/100</div>
+                </div>
+              </FieldRow>
+              <FieldRow label="Description">
+                <WuTextarea
+                  rows={4}
+                  value={widgetDescription}
+                  placeholder="Optional description"
+                  onChange={(event) => setWidgetDescription(event.target.value)}
+                />
+              </FieldRow>
+            </div>
+          )
+        }
+
+        if (step === 3) {
+          return (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3">
+                <p className="text-sm text-blue-900">
+                  Each selected question becomes its own widget named{' '}
+                  <span className="font-semibold">
+                    {widgetName.trim() || 'New text analysis'}
+                  </span>
+                  .
+                </p>
+              </div>
+              <div className="grid min-h-[360px] grid-cols-[34%_66%] gap-4">
+                {renderSurveyPickerColumn()}
+                <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                  <FieldRow label="Deployment" align="start">
+                    <WuSelect
+                      data={MOCK_DEPLOYMENTS}
+                      accessorKey={{ value: 'value', label: 'label' }}
+                      value={MOCK_DEPLOYMENTS.find(
+                        (deployment) => deployment.value === selectedDeployment,
+                      )}
+                      onSelect={(value) => setSelectedDeployment((value as SelectOption).value)}
+                      variant="outlined"
+                    />
+                  </FieldRow>
+                  <TextAnalysisOpenTextQuestionList
+                    questions={openTextQuestions}
+                    selectedIds={selectedQuestions}
+                    multi
+                    onToggle={toggleQuestion}
+                    onToggleAll={(checked) =>
+                      setSelectedQuestions(
+                        checked ? openTextQuestions.map((question) => question.id) : [],
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          )
+        }
+
+        if (step === 4) {
+          return (
+            <TextAnalysisAdvancedModelSetup
+              draft={advancedDraft}
+              onChange={(patch) => setAdvancedDraft((current) => ({ ...current, ...patch }))}
+              showSentiment={showSentiment}
+              onShowSentimentChange={(checked) => updateWidgetConfig('showSentiment', checked)}
+              creditsAvailable={aiCredits}
+              creditsRequired={advancedCreditsRequired}
+              questionCount={selectedQuestions.length}
+            />
+          )
+        }
+      }
+
+      return null
     }
 
     if (step === 1) {
@@ -1617,28 +1946,20 @@ export function AddWidgetModal({
                 ) : (
                   <div className="max-h-[280px] overflow-y-auto">
                     <div className="sticky top-0 z-10 flex items-center gap-3 bg-white py-2">
-                      {selectedType === 'text_analysis' ? (
-                        <WuText size="sm" as="span" className="font-medium text-gray-700">
-                          Question
-                        </WuText>
-                      ) : (
-                        <>
-                          <WuCheckbox
-                            checked={
-                              Boolean(selectedSurvey?.questions.length) &&
-                              selectedQuestions.length === selectedSurvey?.questions.length
-                            }
-                            partial={Boolean(
-                              selectedQuestions.length &&
-                                selectedQuestions.length !== selectedSurvey?.questions.length,
-                            )}
-                            onChange={toggleAllQuestions}
-                          />
-                          <WuText size="sm" as="span" className="font-medium text-gray-700">
-                            Questions
-                          </WuText>
-                        </>
-                      )}
+                      <WuCheckbox
+                        checked={
+                          Boolean(selectedSurvey?.questions.length) &&
+                          selectedQuestions.length === selectedSurvey?.questions.length
+                        }
+                        partial={Boolean(
+                          selectedQuestions.length &&
+                            selectedQuestions.length !== selectedSurvey?.questions.length,
+                        )}
+                        onChange={toggleAllQuestions}
+                      />
+                      <WuText size="sm" as="span" className="font-medium text-gray-700">
+                        Questions
+                      </WuText>
                     </div>
                     {selectedSurvey?.questions.length ? (
                       selectedSurvey.questions.map((question) => (
@@ -1648,20 +1969,10 @@ export function AddWidgetModal({
                           className="flex w-full items-start gap-3 px-1 py-2 text-left hover:bg-gray-50"
                           onClick={() => toggleQuestion(question.id)}
                         >
-                          {selectedType === 'text_analysis' ? (
-                            <input
-                              type="radio"
-                              name="text-analysis-question"
-                              className="mt-0.5 accent-blue-600"
-                              checked={selectedQuestions[0] === question.id}
-                              onChange={() => undefined}
-                            />
-                          ) : (
-                            <WuCheckbox
-                              checked={selectedQuestions.includes(question.id)}
-                              onChange={() => undefined}
-                            />
-                          )}
+                          <WuCheckbox
+                            checked={selectedQuestions.includes(question.id)}
+                            onChange={() => undefined}
+                          />
                           <WuText size="sm" as="span" className="text-gray-700">
                             {getQuestionLabel(question)}
                           </WuText>
@@ -1774,7 +2085,7 @@ export function AddWidgetModal({
       return (
       <div className="space-y-5">
         {renderColumnsSet()}
-        {!isDriverAnalysisType(selectedType) && selectedType !== 'text_analysis' && (
+        {!isDriverAnalysisType(selectedType) && (
           <div className="border-t border-gray-100 pt-5">
             <FieldRow label="Widget size">
               <div className="flex gap-2">
@@ -1817,14 +2128,39 @@ export function AddWidgetModal({
       <WuModalContent>{renderStepContent()}</WuModalContent>
       <WuModalFooter>
         <div className="flex w-full items-center justify-between gap-4">
-          <WidgetStepIndicator currentStep={step} steps={flowSteps} />
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+            <WidgetStepIndicator currentStep={step} steps={flowSteps} />
+            {isTextAdvancedFlow ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <AiCreditsFooterBar balance={aiCredits} onRecharge={handleRechargeAiCredits} />
+                {step === maxStep && advancedCreditsRequired > 0 ? (
+                  <span
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-3 py-1.5 text-xs',
+                      advancedCreditsRequired > aiCredits
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : 'border-blue-100 bg-blue-50 text-blue-800',
+                    )}
+                  >
+                    Required{' '}
+                    <span className="ml-1 font-semibold tabular-nums">
+                      {advancedCreditsRequired.toLocaleString('en-US')}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
             {step === 0 ? (
               <WuButton variant="secondary" onClick={() => handleModalOpenChange(false)}>
                 Cancel
               </WuButton>
             ) : (
-              <WuButton variant="secondary" onClick={() => setStep((current) => Math.max(current - 1, 0))}>
+              <WuButton
+                variant="secondary"
+                onClick={() => setStep((current) => Math.max(current - 1, 0))}
+              >
                 Back
               </WuButton>
             )}
@@ -1838,7 +2174,11 @@ export function AddWidgetModal({
               </WuButton>
             ) : (
               <WuButton variant="primary" disabled={!canContinue} onClick={handleCreate}>
-                {isResponseRateFlow ? 'Create widget' : 'Create Widget'}
+                {isTextAdvancedFlow && selectedQuestions.length > 1
+                  ? `Create ${selectedQuestions.length} widgets`
+                  : isResponseRateFlow
+                    ? 'Create widget'
+                    : 'Create Widget'}
               </WuButton>
             )}
           </div>

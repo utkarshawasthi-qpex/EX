@@ -20,8 +20,10 @@ import {
   REMINDER_AUDIENCE_OPTIONS,
   REMINDER_FROM_OPTIONS,
   WEEKDAY_BUTTONS,
+  detectAdminTimezone,
   formatReminderDate,
   reminderTemplateId,
+  reminderTimezoneOptions,
   reminderToLabel,
   summarizeReminderRule,
   todayStamp,
@@ -104,6 +106,8 @@ type ScheduleReminderModalProps = {
   audienceOptions?: { value: ReminderAudience; label: string }[]
   defaultAudience?: ReminderAudience
   variant?: 'full' | 'when'
+  /** When false, only one-time schedules are allowed (used for invitations). */
+  allowRecurring?: boolean
   onSave: (rule: Survey360ReminderRule) => void
 }
 
@@ -118,6 +122,7 @@ function emptyRule(audience: ReminderAudience = 'subject'): Survey360ReminderRul
     deploymentId: '',
     mode: 'one_time',
     time: '',
+    timezone: detectAdminTimezone(),
     audience,
     from: REMINDER_FROM_OPTIONS[0].value,
     templateId: reminderTemplateId(audience),
@@ -136,13 +141,20 @@ function earliestAllowedDate(current?: string) {
   return today
 }
 
+/** Avoid an empty/inverted date range when the due date is already past. */
+function latestAllowedDate(min?: string, due?: string | null) {
+  if (!due) return undefined
+  if (min && due < min) return undefined
+  return due
+}
+
 function toDate(stamp?: string) {
   if (!stamp) return undefined
   const date = new Date(`${stamp}T00:00:00`)
   return Number.isNaN(date.getTime()) ? undefined : date
 }
 
-function toStamp(date?: Date) {
+function toStamp(date?: Date | null) {
   return date ? format(date, 'yyyy-MM-dd') : ''
 }
 
@@ -196,15 +208,53 @@ function ReminderDatePicker({
   min?: string
   max?: string | null
 }) {
+  const minDate = toDate(min)
+  const maxDate = toDate(latestAllowedDate(min, max) ?? undefined)
   return (
     <WuDatePicker
       value={toDate(value)}
       onChange={(date) => onChange(toStamp(date))}
-      minDate={toDate(min)}
-      maxDate={toDate(max ?? undefined)}
+      minDate={minDate}
+      maxDate={maxDate}
       variant="outlined"
       placeholder="Select date"
     />
+  )
+}
+
+function TimeWithTimezone({
+  time,
+  timezone,
+  timezoneOptions,
+  onTimeChange,
+  onTimezoneChange,
+}: {
+  time: string
+  timezone: string
+  timezoneOptions: SelectOption[]
+  onTimeChange: (next: string) => void
+  onTimezoneChange: (next: string) => void
+}) {
+  return (
+    <div className="flex min-w-0 items-stretch gap-2">
+      <div className="w-[8.5rem] shrink-0">
+        <WuInput
+          type="time"
+          variant="outlined"
+          value={time}
+          onChange={(event) => onTimeChange(event.target.value)}
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <WuSelect
+          data={timezoneOptions}
+          accessorKey={{ value: 'value', label: 'label' }}
+          value={option(timezoneOptions, timezone)}
+          onSelect={(next) => onTimezoneChange((next as SelectOption).value)}
+          variant="outlined"
+        />
+      </div>
+    </div>
   )
 }
 
@@ -220,6 +270,7 @@ export function ScheduleReminderModal({
   audienceOptions = REMINDER_AUDIENCE_OPTIONS,
   defaultAudience = 'subject',
   variant = 'full',
+  allowRecurring = true,
   onSave,
 }: ScheduleReminderModalProps) {
   const [draft, setDraft] = useState<Survey360ReminderRule>(emptyRule(defaultAudience))
@@ -227,22 +278,28 @@ export function ScheduleReminderModal({
   const [step, setStep] = useState(0)
   const [editEmail, setEditEmail] = useState(true)
   const [editorKey, setEditorKey] = useState(0)
+  const adminTimezone = useMemo(() => detectAdminTimezone(), [])
+  const timezoneOptions = useMemo(() => reminderTimezoneOptions(adminTimezone), [adminTimezone])
+  const canRecur = allowRecurring && initial?.kind !== 'invitation'
 
   useEffect(() => {
     if (!open) return
+    const base = emptyRule(initial?.audience ?? defaultAudience)
     const next = initial
       ? {
-          ...emptyRule(initial.audience ?? defaultAudience),
+          ...base,
           ...initial,
+          mode: !allowRecurring || initial.kind === 'invitation' ? 'one_time' : initial.mode,
+          timezone: initial.timezone || adminTimezone,
           body: toEditorHtml(initial.body || fallbackBody(initial.audience ?? defaultAudience)),
         }
-      : emptyRule(defaultAudience)
+      : { ...base, timezone: adminTimezone }
     setDraft(next)
     setError('')
     setStep(0)
     setEditEmail(true)
     setEditorKey((current) => current + 1)
-  }, [open, initial, defaultAudience, variant])
+  }, [open, initial, defaultAudience, variant, allowRecurring, adminTimezone])
 
   const isEdit = Boolean(initial?.id)
   const endOptions = useMemo(() => {
@@ -344,13 +401,21 @@ export function ScheduleReminderModal({
     onSave({
       ...draft,
       id: draft.id || `rem_${Date.now()}`,
+      mode: canRecur ? draft.mode : 'one_time',
+      timezone: draft.timezone || adminTimezone,
       body: toEditorHtml(draft.body),
     })
     onOpenChange(false)
   }
 
   const whenOnly = variant === 'when'
-  const headerLabel = whenOnly ? (isEdit ? 'Edit schedule' : 'Schedule mail') : isEdit ? 'Edit reminder' : 'Add reminder'
+  const headerLabel = whenOnly
+    ? isEdit
+      ? 'Edit schedule'
+      : 'Schedule mail'
+    : isEdit
+      ? 'Edit reminder'
+      : 'Add reminder'
 
   return (
     <WuModal
@@ -366,27 +431,29 @@ export function ScheduleReminderModal({
       <WuModalContent>
         {step === 0 || whenOnly ? (
           <div className="space-y-4">
-            <WuFormGroup
-              Label="When"
-              Input={
-                <WuSelect
-                  data={MODE_OPTIONS}
-                  accessorKey={{ value: 'value', label: 'label' }}
-                  value={option(MODE_OPTIONS, draft.mode)}
-                  onSelect={(next) => {
-                    const mode = (next as SelectOption).value as ReminderMode
-                    patch(
-                      mode === 'recurring'
-                        ? { mode, interval: draft.interval ?? 'weekly', weekdays: draft.weekdays ?? [1] }
-                        : { mode },
-                    )
-                  }}
-                  variant="outlined"
-                />
-              }
-            />
+            {canRecur ? (
+              <WuFormGroup
+                Label="When"
+                Input={
+                  <WuSelect
+                    data={MODE_OPTIONS}
+                    accessorKey={{ value: 'value', label: 'label' }}
+                    value={option(MODE_OPTIONS, draft.mode)}
+                    onSelect={(next) => {
+                      const mode = (next as SelectOption).value as ReminderMode
+                      patch(
+                        mode === 'recurring'
+                          ? { mode, interval: draft.interval ?? 'weekly', weekdays: draft.weekdays ?? [1] }
+                          : { mode },
+                      )
+                    }}
+                    variant="outlined"
+                  />
+                }
+              />
+            ) : null}
 
-            {draft.mode === 'one_time' ? (
+            {draft.mode === 'one_time' || !canRecur ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <WuFormGroup
                   Label="Date"
@@ -402,11 +469,12 @@ export function ScheduleReminderModal({
                 <WuFormGroup
                   Label="Time"
                   Input={
-                    <WuInput
-                      type="time"
-                      variant="outlined"
-                      value={draft.time}
-                      onChange={(event) => patch({ time: event.target.value })}
+                    <TimeWithTimezone
+                      time={draft.time}
+                      timezone={draft.timezone || adminTimezone}
+                      timezoneOptions={timezoneOptions}
+                      onTimeChange={(time) => patch({ time })}
+                      onTimezoneChange={(timezone) => patch({ timezone })}
                     />
                   }
                 />
@@ -485,11 +553,12 @@ export function ScheduleReminderModal({
                   <WuFormGroup
                     Label="Time"
                     Input={
-                      <WuInput
-                        type="time"
-                        variant="outlined"
-                        value={draft.time}
-                        onChange={(event) => patch({ time: event.target.value })}
+                      <TimeWithTimezone
+                        time={draft.time}
+                        timezone={draft.timezone || adminTimezone}
+                        timezoneOptions={timezoneOptions}
+                        onTimeChange={(time) => patch({ time })}
+                        onTimezoneChange={(timezone) => patch({ timezone })}
                       />
                     }
                   />
@@ -590,7 +659,7 @@ export function ScheduleReminderModal({
             )}
             {whenOnly ? (
               <WuButton disabled={!canContinueWhen} onClick={save}>
-                {isEdit ? 'Save schedule' : 'Schedule'}
+                {isEdit ? 'Save schedule' : 'Schedule mail'}
               </WuButton>
             ) : step === 0 ? (
               <WuButton disabled={!canContinueWhen} onClick={goToEmail}>

@@ -7,21 +7,25 @@ import { EX_AGENT_MODEL_LABEL, EX_AGENT_NAME, EX_COACH_NAME } from '@/data/mock/
 import { COACH_TOPIC_BY_ID, type CoachTopicId } from '@/data/mock/exCoach'
 import { EMPTY_AGENT_MEMORY, cancelPreview, chainStepResult, commitPreview, resolveConfirm, runAgentTurn } from '@/lib/agent/agentEngine'
 import { logAudit } from '@/lib/agent/audit'
+import { setSkipDestructiveConfirm } from '@/lib/agent/confirmPrefs'
 import { endSessionTurn, handoffChain, newCoachMemory, runCoachTurn, startFromNudge, startTopic } from '@/lib/agent/coachEngine'
-import { FOCUS_WIDGET_EVENT, PAGE_CONTEXT_EVENT, capturePageContext, describeContext } from '@/lib/agent/context'
+import { FOCUS_WIDGET_EVENT, PAGE_CONTEXT_EVENT, capturePageContext } from '@/lib/agent/context'
+import { OPEN_COACH_NUDGE_EVENT, OPEN_EX_AGENT_EVENT } from '@/lib/agent/exAgentEvents'
 import {
   NUDGES_EVENT,
-  dismissNudge,
   getNudgePreferences,
   loadNudges,
-  markEmailOpened,
   markNudgeRead,
-  resetNudges,
   setNudgePreferences,
-  snoozeNudge,
   syncNudges,
   unreadNudgeCount,
 } from '@/lib/agent/nudges'
+import {
+  archiveChatSession,
+  deleteChatSession,
+  loadChatHistory,
+  type SavedChatSession,
+} from '@/lib/agent/sessionHistory'
 import { suggestPrompts } from '@/lib/agent/suggestions'
 import type {
   ActionButton,
@@ -59,8 +63,45 @@ type Persisted = {
 }
 
 const SESSION_KEY = 'ex_agent_session_v2'
+const POSITION_KEY = 'ex_agent_position_v1'
 const YES_PATTERN = /^(yes|yep|yeah|sure|create it|create|looks good|go ahead|do it|confirm|ok|okay)\b/
 const NO_PATTERN = /^(cancel|never ?mind|no\b|nope|stop)/
+const LAUNCHER_W = 140
+const LAUNCHER_H = 48
+const DRAG_THRESHOLD = 6
+
+type AgentPosition = { left: number; top: number }
+
+function defaultPosition(): AgentPosition {
+  if (typeof window === 'undefined') return { left: 24, top: 24 }
+  return {
+    left: Math.max(16, window.innerWidth - LAUNCHER_W - 24),
+    top: Math.max(16, window.innerHeight - LAUNCHER_H - 24),
+  }
+}
+
+function readPosition(): AgentPosition {
+  if (typeof window === 'undefined') return defaultPosition()
+  try {
+    const raw = window.localStorage.getItem(POSITION_KEY)
+    if (!raw) return defaultPosition()
+    const parsed = JSON.parse(raw) as AgentPosition
+    if (typeof parsed.left !== 'number' || typeof parsed.top !== 'number') return defaultPosition()
+    return clampPosition(parsed.left, parsed.top)
+  } catch {
+    return defaultPosition()
+  }
+}
+
+function clampPosition(left: number, top: number): AgentPosition {
+  if (typeof window === 'undefined') return { left, top }
+  const maxLeft = Math.max(8, window.innerWidth - LAUNCHER_W - 8)
+  const maxTop = Math.max(8, window.innerHeight - LAUNCHER_H - 8)
+  return {
+    left: Math.min(Math.max(8, left), maxLeft),
+    top: Math.min(Math.max(8, top), maxTop),
+  }
+}
 
 function nextId() {
   return `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
@@ -137,6 +178,11 @@ export function ExAgent() {
   const [nudges, setNudges] = useState<Nudge[]>([])
   const [prefs, setPrefs] = useState<NudgePreferences>({ channel: 'both', emailUnsubscribed: false })
   const [emailNudge, setEmailNudge] = useState<Nudge | null>(null)
+  const [history, setHistory] = useState<SavedChatSession[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
+
+  const [position, setPosition] = useState<AgentPosition>(defaultPosition)
+  const [dragging, setDragging] = useState(false)
 
   const messagesRef = useRef(messages)
   const agentMemoryRef = useRef(agentMemory)
@@ -146,7 +192,16 @@ export function ExAgent() {
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const busyRef = useRef<Surface | null>(null)
-
+  const openNudgeRef = useRef<((nudge: Nudge) => Promise<void>) | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    originLeft: number
+    originTop: number
+    moved: boolean
+  } | null>(null)
+  const suppressClickRef = useRef(false)
   const updateAgentMemory = useCallback((memory: AgentMemory) => {
     agentMemoryRef.current = memory
     setAgentMemory(memory)
@@ -182,12 +237,40 @@ export function ExAgent() {
     setPrefs(getNudgePreferences())
     setHydrated(true)
 
+    setHistory(loadChatHistory())
+    setPosition(readPosition())
+    setHydrated(true)
+
+    function onResize() {
+      setPosition((current) => clampPosition(current.left, current.top))
+    }
+    window.addEventListener('resize', onResize)
+
     function onNudges() {
       setNudges(loadNudges())
       setPrefs(getNudgePreferences())
     }
+    function onOpenAgent(event: Event) {
+      const tab = (event as CustomEvent<{ tab?: Surface }>).detail?.tab ?? 'agent'
+      setOpen(true)
+      setTab(tab)
+    }
+    function onOpenNudge(event: Event) {
+      const nudgeId = (event as CustomEvent<{ nudgeId: string }>).detail?.nudgeId
+      if (!nudgeId) return
+      const nudge = loadNudges().find((item) => item.id === nudgeId)
+      if (!nudge) return
+      void openNudgeRef.current?.(nudge)
+    }
     window.addEventListener(NUDGES_EVENT, onNudges)
-    return () => window.removeEventListener(NUDGES_EVENT, onNudges)
+    window.addEventListener(OPEN_EX_AGENT_EVENT, onOpenAgent)
+    window.addEventListener(OPEN_COACH_NUDGE_EVENT, onOpenNudge)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener(NUDGES_EVENT, onNudges)
+      window.removeEventListener(OPEN_EX_AGENT_EVENT, onOpenAgent)
+      window.removeEventListener(OPEN_COACH_NUDGE_EVENT, onOpenNudge)
+    }
   }, [updateAgentMemory, updateCoachMemory])
 
   useEffect(() => {
@@ -446,10 +529,19 @@ export function ExAgent() {
     setBusyState(null)
   }
 
-  async function handleConfirm(messageId: string, blockIndex: number, confirm: ConfirmPayload, accepted: boolean) {
+  async function handleConfirm(
+    messageId: string,
+    blockIndex: number,
+    confirm: ConfirmPayload,
+    accepted: boolean,
+    dontAskAgain?: boolean,
+  ) {
     if (busyRef.current) return
+    if (accepted && dontAskAgain) setSkipDestructiveConfirm(true)
     setBusyState('agent')
-    patchBlock('agent', messageId, blockIndex, (block) => (block.kind === 'confirm' ? { ...block, status: accepted ? 'confirmed' : 'cancelled' } : block))
+    patchBlock('agent', messageId, blockIndex, (block) =>
+      block.kind === 'confirm' ? { ...block, status: accepted ? 'confirmed' : 'cancelled' } : block,
+    )
     const ctxNow = capturePageContext(pathnameRef.current)
     ctxRef.current = ctxNow
     const { turn, memory } = resolveConfirm(confirm, accepted, ctxNow, agentMemoryRef.current)
@@ -541,11 +633,26 @@ export function ExAgent() {
     setTab('coach')
     updateMessages('coach', () => [])
     setBusyState('coach')
+    setHistoryOpen(false)
+    if (messagesRef.current.coach.length > 0) {
+      archiveChatSession({
+        surface: 'coach',
+        messages: messagesRef.current.coach,
+        coachMemory: coachMemoryRef.current,
+        title: coachMemoryRef.current.topicId
+          ? COACH_TOPIC_BY_ID[coachMemoryRef.current.topicId]?.label
+          : undefined,
+      })
+      setHistory(loadChatHistory())
+    }
+    updateMessages('coach', () => [])
+    setBusyState('coach')
     const { turn, memory } = startFromNudge(nudge, newCoachMemory())
     updateCoachMemory(memory)
     await playTurn('coach', turn)
     setBusyState(null)
   }
+  openNudgeRef.current = openNudge
 
   async function endCoachSession() {
     if (busyRef.current) return
@@ -562,15 +669,44 @@ export function ExAgent() {
   }
 
   function resetCoach() {
+    if (messagesRef.current.coach.length > 0) {
+      archiveChatSession({
+        surface: 'coach',
+        messages: messagesRef.current.coach,
+        coachMemory: coachMemoryRef.current,
+        title: coachMemoryRef.current.topicId
+          ? COACH_TOPIC_BY_ID[coachMemoryRef.current.topicId]?.label
+          : undefined,
+      })
+      setHistory(loadChatHistory())
+    }
     updateMessages('coach', () => [])
     updateCoachMemory(newCoachMemory())
   }
 
   function newAgentChat() {
     if (busyRef.current) return
+    if (messagesRef.current.agent.length > 0) {
+      archiveChatSession({
+        surface: 'agent',
+        messages: messagesRef.current.agent,
+        agentMemory: agentMemoryRef.current,
+      })
+      setHistory(loadChatHistory())
+    }
     updateMessages('agent', () => [])
     updateAgentMemory(EMPTY_AGENT_MEMORY)
-    showToast({ variant: 'info', message: 'Started a new chat — session memory cleared' })
+    setHistoryOpen(false)
+    showToast({ variant: 'info', message: 'Started a new chat' })
+  }
+
+  function restoreSession(session: SavedChatSession) {
+    if (busyRef.current) return
+    setTab(session.surface)
+    setHistoryOpen(false)
+    updateMessages(session.surface, () => session.messages)
+    if (session.surface === 'agent' && session.agentMemory) updateAgentMemory(session.agentMemory)
+    if (session.surface === 'coach' && session.coachMemory) updateCoachMemory(session.coachMemory)
   }
 
   function rateMessage(messageId: string, patch: { feedback?: 'up' | 'down'; flagged?: boolean }) {
@@ -601,16 +737,21 @@ export function ExAgent() {
       onAction: (action) => handleAction(surface, action),
       onPreviewCreate: (blockIndex, preview) => void handlePreviewCreate(surface, message.id, blockIndex, preview),
       onPreviewCancel: (blockIndex) => void handlePreviewCancel(surface, message.id, blockIndex),
-      onConfirm: (blockIndex, confirm, accepted) => void handleConfirm(message.id, blockIndex, confirm, accepted),
+      onConfirm: (blockIndex, confirm, accepted, dontAskAgain) =>
+        void handleConfirm(message.id, blockIndex, confirm, accepted, dontAskAgain),
       onSessionFeedback: (blockIndex, patch) => {
-        patchBlock(surface, message.id, blockIndex, (block) => (block.kind === 'session-feedback' ? { ...block, ...patch } : block))
+        patchBlock(surface, message.id, blockIndex, (block) =>
+          block.kind === 'session-feedback' ? { ...block, ...patch } : block,
+        )
         logAudit({
           surface: 'coach',
           tool: patch.flagged ? 'session_flagged' : 'session_rating',
           category: 'session',
           params: { session_id: coachMemoryRef.current.sessionId, ...patch },
           status: 'success',
-          message: patch.flagged ? 'Session flagged for review' : `Session rated ${patch.rating === 'up' ? 'helpful' : 'not helpful'}`,
+          message: patch.flagged
+            ? 'Session flagged for review'
+            : `Session rated ${patch.rating === 'up' ? 'helpful' : 'not helpful'}`,
           latencyMs: 0,
         })
       },
@@ -623,8 +764,9 @@ export function ExAgent() {
   const unread = unreadNudgeCount(nudges)
   const list = messages[tab]
   const draft = drafts[tab]
-  const suggestions = tab === 'agent' && !draft && busy === null ? suggestPrompts(ctx, 4) : []
   const coachTopic = coachMemory.topicId ? COACH_TOPIC_BY_ID[coachMemory.topicId] : null
+  const suggestions =
+    tab === 'agent' && list.length === 0 && !draft && busy === null ? suggestPrompts(ctx, 4) : []
   const showCoachHome = tab === 'coach' && list.length === 0
   const coachEnded = tab === 'coach' && coachMemory.stage === 'ended'
 
@@ -693,52 +835,170 @@ export function ExAgent() {
     )
   }
 
+  function beginDrag(event: React.PointerEvent<HTMLElement>) {
+    if (event.button !== 0) return
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: position.left,
+      originTop: position.top,
+      moved: false,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveDrag(event: React.PointerEvent<HTMLElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+    drag.moved = true
+    setDragging(true)
+    setPosition(clampPosition(drag.originLeft + dx, drag.originTop + dy))
+  }
+
+  function endDrag(event: React.PointerEvent<HTMLElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      /* already released */
+    }
+    dragRef.current = null
+    setDragging(false)
+    if (drag.moved) {
+      suppressClickRef.current = true
+      setPosition((current) => {
+        const next = clampPosition(current.left, current.top)
+        window.localStorage.setItem(POSITION_KEY, JSON.stringify(next))
+        return next
+      })
+    }
+  }
+
+  const panelWidth = expanded ? Math.min(780, typeof window !== 'undefined' ? window.innerWidth - 24 : 780) : Math.min(440, typeof window !== 'undefined' ? window.innerWidth - 16 : 440)
+  const panelHeight = expanded
+    ? typeof window !== 'undefined'
+      ? Math.max(320, window.innerHeight - 96)
+      : 680
+    : Math.min(680, typeof window !== 'undefined' ? window.innerHeight - 96 : 680)
+  const panelLeft =
+    typeof window === 'undefined'
+      ? position.left
+      : Math.min(Math.max(8, position.left + LAUNCHER_W - panelWidth), Math.max(8, window.innerWidth - panelWidth - 8))
+  const preferAbove = position.top > panelHeight + 24
+  const panelTop = preferAbove
+    ? Math.max(8, position.top - panelHeight - 12)
+    : Math.min(
+        position.top + LAUNCHER_H + 12,
+        typeof window !== 'undefined' ? Math.max(8, window.innerHeight - panelHeight - 8) : position.top + LAUNCHER_H + 12,
+      )
+
+  if (!pathname.startsWith('/lifecycle/analytics')) return null
+  if (!hydrated) return null
+
   return (
     <>
       {open ? (
         <section
           className={cn(
-            'fixed bottom-24 right-6 z-[70] flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.10)] transition-[width,height] duration-200',
-            expanded ? 'h-[calc(100vh-8rem)] w-[min(780px,calc(100vw-3rem))]' : 'h-[min(680px,calc(100vh-8rem))] w-[min(440px,calc(100vw-2rem))]',
+            'fixed z-[70] flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.10)]',
+            !dragging && 'transition-[left,top,width,height] duration-200',
           )}
+          style={{ left: panelLeft, top: panelTop, width: panelWidth, height: panelHeight }}
           aria-label={EX_AGENT_NAME}
         >
           <header className="shrink-0 border-b border-gray-100 bg-white">
-            <div className="flex items-center justify-between gap-2 px-3 pt-2">
-              <div className="flex items-center gap-0.5" role="tablist">
+            <div className="flex items-center justify-between gap-2 px-3">
+              <button
+                type="button"
+                className="flex cursor-grab items-center rounded-md px-1 py-2 text-gray-300 hover:bg-gray-50 hover:text-gray-500 active:cursor-grabbing"
+                aria-label="Drag to move"
+                title="Drag to move"
+                onPointerDown={beginDrag}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+              >
+                <span className="wm-drag-indicator text-base leading-none" aria-hidden />
+              </button>
+              <div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist">
                 {(['agent', 'coach'] as const).map((surface) => (
                   <button
                     key={surface}
                     type="button"
                     role="tab"
                     aria-selected={tab === surface}
-                    onClick={() => setTab(surface)}
+                    onClick={() => {
+                      setTab(surface)
+                      setHistoryOpen(false)
+                    }}
                     className={cn(
-                      'relative flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors',
+                      'relative flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium transition-colors',
                       tab === surface ? 'text-gray-900' : 'text-gray-500 hover:text-gray-800',
                     )}
                   >
-                    <span className={cn('text-base', surface === 'agent' ? 'wm-auto-awesome' : 'wm-psychology', tab === surface ? (surface === 'agent' ? 'text-[#1A73E8]' : 'text-teal-600') : 'text-gray-400')} aria-hidden />
+                    <span
+                      className={cn(
+                        'text-base',
+                        surface === 'agent' ? 'wm-auto-awesome' : 'wm-psychology',
+                        tab === surface
+                          ? surface === 'agent'
+                            ? 'text-[#1A73E8]'
+                            : 'text-teal-600'
+                          : 'text-gray-400',
+                      )}
+                      aria-hidden
+                    />
                     {surface === 'agent' ? 'Agent' : EX_COACH_NAME}
-                    {surface === 'coach' && unread > 0 ? (
-                      <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">{unread}</span>
-                    ) : null}
                     {tab === surface ? (
-                      <span className={cn('absolute inset-x-2 -bottom-px h-0.5 rounded-full', surface === 'agent' ? 'bg-[#1A73E8]' : 'bg-teal-600')} aria-hidden />
+                      <span
+                        className={cn(
+                          'absolute inset-x-2 -bottom-px h-0.5 rounded-full',
+                          surface === 'agent' ? 'bg-[#1A73E8]' : 'bg-teal-600',
+                        )}
+                        aria-hidden
+                      />
                     ) : null}
                   </button>
                 ))}
               </div>
               <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  className={cn(
+                    'rounded-md p-1.5 text-gray-400 hover:bg-gray-50 hover:text-gray-700',
+                    historyOpen && 'bg-gray-50 text-gray-700',
+                  )}
+                  onClick={() => {
+                    setHistory(loadChatHistory())
+                    setHistoryOpen((current) => !current)
+                  }}
+                  aria-label="Chat history"
+                  title="Chats & sessions"
+                >
+                  <span className="wm-history text-base leading-none" aria-hidden />
+                </button>
                 {tab === 'agent' ? (
-                  <button type="button" className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-50 hover:text-gray-800" onClick={newAgentChat} title="New chat — clears session memory">
+                  <button
+                    type="button"
+                    className="rounded-md p-1.5 text-gray-400 hover:bg-gray-50 hover:text-gray-700"
+                    onClick={newAgentChat}
+                    title="New chat"
+                    aria-label="New chat"
+                  >
                     <span className="wm-add text-base leading-none" aria-hidden />
-                    New chat
                   </button>
                 ) : coachMemory.stage !== 'pick' ? (
-                  <button type="button" className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-50 hover:text-gray-800" onClick={() => void endCoachSession()}>
-                    <span className={cn('text-base leading-none', coachEnded ? 'wm-add' : 'wm-stop-circle')} aria-hidden />
-                    {coachEnded ? 'New session' : 'End session'}
+                  <button
+                    type="button"
+                    className="rounded-md px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                    onClick={() => void endCoachSession()}
+                  >
+                    {coachEnded ? 'New session' : 'End'}
                   </button>
                 ) : null}
                 <button
@@ -749,92 +1009,95 @@ export function ExAgent() {
                 >
                   <span className={cn('text-base leading-none', expanded ? 'wm-close-fullscreen' : 'wm-open-in-full')} aria-hidden />
                 </button>
-                <button type="button" className="rounded-md p-1.5 text-gray-400 hover:bg-gray-50 hover:text-gray-700" onClick={() => setOpen(false)} aria-label="Close">
+                <button
+                  type="button"
+                  className="rounded-md p-1.5 text-gray-400 hover:bg-gray-50 hover:text-gray-700"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close"
+                >
                   <span className="wm-close text-lg leading-none" aria-hidden />
                 </button>
               </div>
-            </div>
-            <div className="flex items-center gap-2 bg-gray-50/80 px-3 py-2 text-xs text-gray-500">
-              {tab === 'agent' ? (
-                <span className="flex min-w-0 items-center gap-1.5" title="The Agent reads this page automatically — no need to restate it">
-                  <span className="wm-my-location text-sm text-[#1A73E8]" aria-hidden />
-                  <span className="truncate">
-                    Looking at <span className="font-medium text-gray-800">{describeContext(ctx)}</span>
-                  </span>
-                </span>
-              ) : (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="wm-lock text-sm text-teal-600" aria-hidden />
-                  <span className="truncate">
-                    {coachTopic ? (
-                      <>
-                        Topic: <span className="font-medium text-gray-800">{coachTopic.label}</span>
-                      </>
-                    ) : (
-                      'Private · aggregated data only'
-                    )}
-                  </span>
-                </span>
-              )}
             </div>
           </header>
 
           <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto bg-white px-3.5 py-4">
             <div ref={contentRef} className={cn('flex flex-col gap-4', expanded && 'mx-auto max-w-[680px]')}>
-              {tab === 'agent' && list.length === 0 ? (
-                <div className="flex flex-col gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-4">
-                  <div>
-                    <p className="text-base font-semibold text-gray-900">Hi {user.name.split(' ')[0]}</p>
-                    <p className="mt-1 text-sm leading-relaxed text-gray-600">
-                      Ask me to create dashboards, add widgets, apply filters, or summarise survey results. I&apos;ll preview changes before anything is saved.
-                    </p>
+              {historyOpen ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-gray-900">Chats & sessions</p>
+                    <button
+                      type="button"
+                      className="text-xs text-gray-500 hover:text-gray-800"
+                      onClick={() => setHistoryOpen(false)}
+                    >
+                      Back
+                    </button>
                   </div>
-                  <ul className="flex flex-col gap-1.5 text-xs text-gray-500">
-                    <li className="flex items-center gap-1.5">
-                      <span className="wm-visibility text-sm text-[#1A73E8]" aria-hidden />
-                      Preview before create
-                    </li>
-                    <li className="flex items-center gap-1.5">
-                      <span className="wm-lock text-sm text-[#1A73E8]" aria-hidden />
-                      Confirm before delete
-                    </li>
-                    <li className="flex items-center gap-1.5">
-                      <span className="wm-link text-sm text-[#1A73E8]" aria-hidden />
-                      Answers cite their source
-                    </li>
-                  </ul>
+                  {history.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-gray-200 px-3 py-6 text-center text-sm text-gray-500">
+                      No saved chats yet. Start a conversation, then use New chat to archive it here.
+                    </p>
+                  ) : (
+                    history.map((session) => (
+                      <div
+                        key={session.id}
+                        className="flex items-start gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5"
+                      >
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          onClick={() => restoreSession(session)}
+                        >
+                          <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
+                            <span className={session.surface === 'agent' ? 'text-[#1A73E8]' : 'text-teal-600'}>
+                              {session.surface === 'agent' ? 'Agent' : 'Coach'}
+                            </span>
+                            · {new Date(session.savedAt).toLocaleString()}
+                          </span>
+                          <span className="mt-0.5 block truncate text-sm font-medium text-gray-900">{session.title}</span>
+                          {session.preview ? (
+                            <span className="mt-0.5 block line-clamp-2 text-xs text-gray-500">{session.preview}</span>
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded p-1 text-gray-300 hover:bg-gray-50 hover:text-gray-600"
+                          aria-label="Delete chat"
+                          onClick={() => {
+                            deleteChatSession(session.id)
+                            setHistory(loadChatHistory())
+                          }}
+                        >
+                          <span className="wm-delete text-sm" aria-hidden />
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               ) : null}
-              {showCoachHome ? (
+
+              {!historyOpen && tab === 'agent' && list.length === 0 ? (
+                <div className="pt-2">
+                  <p className="text-base font-semibold text-gray-900">Hi {user.name.split(' ')[0]}</p>
+                  <p className="mt-1 text-sm text-gray-500">What should we do?</p>
+                </div>
+              ) : null}
+              {!historyOpen && showCoachHome ? (
                 <CoachHome
-                  nudges={nudges}
                   prefs={prefs}
-                  onOpenNudge={(nudge) => void openNudge(nudge)}
-                  onSnooze={(nudge) => {
-                    snoozeNudge(nudge.id)
-                    showToast({ variant: 'info', message: 'Snoozed for 7 days' })
-                  }}
-                  onDismiss={(nudge) => {
-                    dismissNudge(nudge.id)
-                    showToast({ variant: 'info', message: 'Nudge dismissed' })
-                  }}
-                  onViewEmail={(nudge) => {
-                    markEmailOpened(nudge.id)
-                    setEmailNudge(nudge)
-                  }}
                   onPickTopic={(topicId) => void startCoachTopic(topicId)}
                   onPrefsChange={(next) => {
                     setNudgePreferences(next)
                     showToast({ variant: 'success', message: 'Nudge preferences saved' })
                   }}
-                  onResetNudges={() => {
-                    setNudges(resetNudges())
-                    showToast({ variant: 'info', message: 'Nudge check re-run' })
-                  }}
                 />
               ) : null}
-              {list.map((message) => renderMessage(tab, message))}
-              {busy === tab && !liveThinking && !streaming && list[list.length - 1]?.role === 'user' ? (
+              {!historyOpen
+                ? list.map((message) => renderMessage(tab, message))
+                : null}
+              {!historyOpen && busy === tab && !liveThinking && !streaming && list[list.length - 1]?.role === 'user' ? (
                 <div className="flex items-center gap-1 pl-8 text-gray-400">
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" />
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400 [animation-delay:120ms]" />
@@ -926,20 +1189,34 @@ export function ExAgent() {
 
       <button
         type="button"
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false
+            return
+          }
+          setOpen((current) => !current)
+        }}
+        onPointerDown={beginDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        style={{ left: position.left, top: position.top }}
         className={cn(
-          'fixed bottom-6 right-6 z-[70] flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium shadow-[0_8px_24px_rgba(15,23,42,0.12)] transition-colors',
+          'fixed z-[70] flex cursor-grab items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium shadow-[0_8px_24px_rgba(15,23,42,0.12)] active:cursor-grabbing',
+          !dragging && 'transition-colors',
           open
             ? 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
             : 'border-transparent bg-[#1A73E8] text-white hover:bg-[#155fc0]',
         )}
         aria-expanded={open}
         aria-label={open ? `Close ${EX_AGENT_NAME}` : `Open ${EX_AGENT_NAME}`}
+        title="Drag to move"
       >
-        <span className={cn('text-lg leading-none', open ? 'wm-close' : 'wm-auto-awesome')} aria-hidden />
         {open ? 'Close' : EX_AGENT_NAME}
         {unread > 0 && !open ? (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold text-white ring-2 ring-white">{unread}</span>
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold text-white ring-2 ring-white">
+            {unread}
+          </span>
         ) : null}
       </button>
 

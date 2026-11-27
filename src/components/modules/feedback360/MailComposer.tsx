@@ -7,10 +7,6 @@ import {
   type MailSelectOption,
 } from '@/components/modules/feedback360/MailComposeCard'
 
-const WuButton = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuButton })),
-  { ssr: false },
-)
 const WuHeading = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuHeading })),
   { ssr: false },
@@ -51,9 +47,7 @@ export function MailComposer({
   recipientCount,
   recipientKind,
   onSend,
-  onSendTest,
   onSchedule,
-  showMore = true,
   hideType = false,
   hideFrom = false,
   hideSubject = false,
@@ -64,7 +58,7 @@ export function MailComposer({
   editLabel,
   footerLeft,
   beforeFields,
-  sendLabel = 'Send Mail',
+  sendLabel = 'Send',
   typeFieldPlacement,
   onAddFrom,
   helpText = 'Turn on Edit email to change the subject, body, and merge variables before you send.',
@@ -92,8 +86,8 @@ export function MailComposer({
   recipientCount: number
   recipientKind: string
   onSend: () => void
-  onSendTest: () => void
   onSchedule: () => void
+  onSendTest?: () => void
   showMore?: boolean
   hideType?: boolean
   hideFrom?: boolean
@@ -178,17 +172,34 @@ export function MailComposer({
         typeFieldPlacement={typeFieldPlacement}
         onAddFrom={onAddFrom}
         footerRight={
-          <>
-            {showMore ? (
-              <WuMenu Trigger={<WuButton variant="secondary">More</WuButton>} align="end">
-                <WuMenuItem onSelect={onSendTest}>Send test</WuMenuItem>
-                <WuMenuItem onSelect={onSchedule}>Schedule mail</WuMenuItem>
-              </WuMenu>
-            ) : null}
-            <WuButton variant="primary" onClick={onSend}>
+          <div className="inline-flex h-8 overflow-hidden rounded leading-none">
+            <button
+              type="button"
+              onClick={onSend}
+              className="h-8 px-3.5 text-sm font-medium text-white bg-[rgb(27,135,230)] hover:bg-[rgb(4,94,191)]"
+            >
               {sendLabel}
-            </WuButton>
-          </>
+            </button>
+            <WuMenu
+              Trigger={
+                <button
+                  type="button"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center border-l border-white/35 bg-[rgb(27,135,230)] text-white hover:bg-[rgb(4,94,191)]"
+                  aria-label="Schedule options"
+                >
+                  <span className="wm-arrow-drop-down text-xl leading-none" aria-hidden />
+                </button>
+              }
+              align="end"
+            >
+              <WuMenuItem
+                Icon={<span className="wm-schedule text-base" aria-hidden />}
+                onSelect={onSchedule}
+              >
+                Schedule
+              </WuMenuItem>
+            </WuMenu>
+          </div>
         }
       />
     </div>

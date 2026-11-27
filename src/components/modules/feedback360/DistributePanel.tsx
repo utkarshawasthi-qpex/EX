@@ -102,6 +102,8 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [openDeploymentId, setOpenDeploymentId] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editingDeployment, setEditingDeployment] = useState<Survey360Deployment | null>(null)
   const [deploymentName, setDeploymentName] = useState('')
   const [deploymentDueDate, setDeploymentDueDate] = useState('')
   const [nameError, setNameError] = useState('')
@@ -146,10 +148,19 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
   }
 
   function openAddModal() {
+    setEditingDeployment(null)
     setDeploymentName('')
     setDeploymentDueDate('')
     setNameError('')
     setAddOpen(true)
+  }
+
+  function openEditModal(deployment: Survey360Deployment) {
+    setEditingDeployment(deployment)
+    setDeploymentName(deployment.name)
+    setDeploymentDueDate(deployment.dueDate ?? '')
+    setNameError('')
+    setEditOpen(true)
   }
 
   function addDeployment() {
@@ -174,6 +185,31 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
     setList('ongoing')
     setAddOpen(false)
     showToast({ variant: 'success', message: 'Deployment added' })
+  }
+
+  function saveDeploymentEdit() {
+    if (!editingDeployment) return
+    const name = deploymentName.trim()
+    if (!name) {
+      setNameError('Name is required.')
+      return
+    }
+    const nextDue = deploymentDueDate.trim() || null
+    setDeployments((current) =>
+      current.map((deployment) =>
+        deployment.id === editingDeployment.id
+          ? { ...deployment, name, dueDate: nextDue }
+          : deployment,
+      ),
+    )
+    setEditOpen(false)
+    setEditingDeployment(null)
+    showToast({
+      variant: 'success',
+      message: nextDue
+        ? `Deployment updated · due ${formatDate(`${nextDue}T00:00:00`)}`
+        : 'Deployment updated',
+    })
   }
 
   const columns = useMemo<IWuTableColumnDef<Survey360Deployment>[]>(
@@ -242,6 +278,26 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
           </div>
         ),
       },
+      {
+        accessorKey: 'id',
+        id: 'actions',
+        header: ' ',
+        size: 88,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-blue-800"
+            onClick={(event) => {
+              event.stopPropagation()
+              openEditModal(row.original)
+            }}
+          >
+            <span className="wm-edit text-base" aria-hidden />
+            Edit
+          </button>
+        ),
+      },
     ],
     [allSelected, onSectionChange, selectedIds, someSelected, showToast],
   )
@@ -252,6 +308,7 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
         <div className="h-full min-h-0 overflow-hidden">
           <DeploymentDetail
             deployment={openDeployment}
+            surveyName={survey.title}
             onBack={leaveDeploymentWorkspace}
             onUpdate={(next) =>
               setDeployments((current) => current.map((deployment) => (deployment.id === next.id ? next : deployment)))

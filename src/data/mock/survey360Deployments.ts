@@ -21,7 +21,7 @@ export const mockSurvey360Deployments: Survey360Deployment[] = [
     responses: 0,
     invited: 5,
     date: '2026-09-18 14:31:00',
-    dueDate: '2026-10-31',
+    dueDate: '2026-12-15',
     responseRate: 100,
     list: 'ongoing',
   },

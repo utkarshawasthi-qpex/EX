@@ -572,38 +572,61 @@ export default function DashboardCanvasPage() {
     )
   }
 
-  function handleWidgetAdd(config: AddWidgetConfig) {
+  function handleWidgetAdd(config: AddWidgetConfig | AddWidgetConfig[]) {
     if (!dashboard || !activeTabId) return
 
-    const widgetId = `widget_${Date.now()}`
-    const defaults = defaultWidgetLayout[config.type] ?? { x: 0, y: 0, w: 6, h: 6 }
-    const maxY = getMaxLayoutY(currentLayout)
-    const isSummary = config.type === 'summary'
-    const nextWidget: DashboardWidget = {
-      id: widgetId,
-      type: config.type,
-      title: config.title,
-      surveyId: config.surveyId,
-      width: config.width,
-      order: isSummary ? 1 : widgets.length + 1,
-      config: config.config,
-      summaryConfig: config.summaryConfig,
-      layout: {
-        x: 0,
-        y: isSummary ? 0 : maxY,
-        w: defaults.w,
-        h: defaults.h,
-      },
+    const configs = Array.isArray(config) ? config : [config]
+    const tabWidgets = allTabWidgetsRef.current[activeTabId] ?? []
+    let nextLayout = currentLayout
+    const created: DashboardWidget[] = []
+
+    configs.forEach((item, index) => {
+      const defaults = defaultWidgetLayout[item.type] ?? { x: 0, y: 0, w: 6, h: 6 }
+      const isSummary = item.type === 'summary'
+      const nextWidget: DashboardWidget = {
+        id: `widget_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 8)}`,
+        type: item.type,
+        title: item.title,
+        surveyId: item.surveyId,
+        width: item.width,
+        order: isSummary ? 1 : tabWidgets.length + created.length + 1,
+        config: item.config,
+        summaryConfig: item.summaryConfig,
+        layout: {
+          x: 0,
+          y: isSummary ? 0 : getMaxLayoutY(nextLayout),
+          w: defaults.w,
+          h: defaults.h,
+        },
+      }
+      created.push(nextWidget)
+      nextLayout = appendLayoutItem(nextLayout, nextWidget, { insertAtTop: isSummary })
+    })
+
+    const updatedWidgets = created.some((widget) => widget.type === 'summary')
+      ? [...created.filter((widget) => widget.type === 'summary'), ...tabWidgets, ...created.filter((widget) => widget.type !== 'summary')]
+      : [...tabWidgets, ...created]
+
+    allTabWidgetsRef.current = { ...allTabWidgetsRef.current, [activeTabId]: updatedWidgets }
+    updateWidgets(activeTabId, updatedWidgets)
+    setCurrentLayout(nextLayout)
+    try {
+      saveDashboardTabLayout(dashboardId, activeTabId, nextLayout)
+    } catch (error) {
+      console.error('Layout save failed:', error)
     }
 
-    addWidgetToCurrentTab(nextWidget)
-    showToast({
-      variant: config.type === 'summary' ? 'info' : 'success',
-      message:
-        config.type === 'summary'
-          ? 'Summary widget added — generating insights...'
-          : 'Widget added to dashboard',
-    })
+    // Text analysis create owns its toast (including multi-create).
+    if (configs[0]?.type !== 'text_analysis') {
+      const first = configs[0]
+      showToast({
+        variant: first?.type === 'summary' ? 'info' : 'success',
+        message:
+          first?.type === 'summary'
+            ? 'Summary widget added — generating insights...'
+            : 'Widget added to dashboard',
+      })
+    }
   }
 
   function handleDuplicateWidget(widget: DashboardWidget) {

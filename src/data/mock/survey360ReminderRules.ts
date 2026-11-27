@@ -19,6 +19,8 @@ export type Survey360ReminderRule = {
   deploymentId: string
   mode: ReminderMode
   time: string
+  /** IANA timezone for the scheduled time (defaults to admin timezone). */
+  timezone?: string
   date?: string
   interval?: ReminderInterval
   intervalCount?: number
@@ -33,6 +35,47 @@ export type Survey360ReminderRule = {
   templateId: string
   subject: string
   body: string
+}
+
+export function detectAdminTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'
+  } catch {
+    return 'America/Chicago'
+  }
+}
+
+const BASE_TIMEZONE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'America/New_York', label: 'ET (New York)' },
+  { value: 'America/Chicago', label: 'CT (Chicago)' },
+  { value: 'America/Denver', label: 'MT (Denver)' },
+  { value: 'America/Los_Angeles', label: 'PT (Los Angeles)' },
+  { value: 'America/Phoenix', label: 'MST (Phoenix)' },
+  { value: 'UTC', label: 'UTC' },
+  { value: 'Europe/London', label: 'London' },
+  { value: 'Europe/Berlin', label: 'Berlin' },
+  { value: 'Asia/Kolkata', label: 'IST (India)' },
+  { value: 'Asia/Singapore', label: 'Singapore' },
+  { value: 'Australia/Sydney', label: 'Sydney' },
+]
+
+export function reminderTimezoneOptions(preferred = detectAdminTimezone()) {
+  if (BASE_TIMEZONE_OPTIONS.some((item) => item.value === preferred)) {
+    return BASE_TIMEZONE_OPTIONS
+  }
+  return [{ value: preferred, label: `${preferred} (admin default)` }, ...BASE_TIMEZONE_OPTIONS]
+}
+
+export function timezoneShortLabel(timezone: string) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      timeZoneName: 'short',
+    }).formatToParts(new Date())
+    return parts.find((part) => part.type === 'timeZoneName')?.value ?? timezone
+  } catch {
+    return timezone
+  }
 }
 
 export const DEFAULT_REMINDER_SUBJECT = 'Reminder: complete your 360 feedback'
@@ -71,15 +114,14 @@ export function reminderAudienceLabel(audience: ReminderAudience) {
 }
 
 export function scheduledRuleTypeLabel(rule: Survey360ReminderRule) {
-  const cadence = rule.mode === 'one_time' ? 'One-time' : 'Recurring'
   const isInvite = rule.kind === 'invitation'
   if (rule.audience === 'evaluator') {
-    return `${isInvite ? 'Evaluator Invitation' : 'Evaluator Reminder'} · ${cadence}`
+    return isInvite ? 'Evaluator Invitation' : 'Evaluator Reminder'
   }
   if (rule.audience === 'employee') {
-    return `${isInvite ? 'Survey Invitation' : 'Survey Reminder'} · ${cadence}`
+    return isInvite ? 'Survey Invitation' : 'Survey Reminder'
   }
-  return `${isInvite ? 'Subject Invitation' : 'Subject Reminder'} · ${cadence}`
+  return isInvite ? 'Subject Invitation' : 'Subject Reminder'
 }
 
 export function reminderTemplateId(audience: ReminderAudience) {
@@ -125,10 +167,12 @@ export function todayStamp(date = new Date()) {
   return format(date, 'yyyy-MM-dd')
 }
 
-export function formatReminderTime(time: string) {
+export function formatReminderTime(time: string, timezone?: string) {
   const [hours, minutes] = time.split(':').map((part) => Number(part))
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return time
-  return format(new Date(2000, 0, 1, hours, minutes), 'h:mm a')
+  const formatted = format(new Date(2000, 0, 1, hours, minutes), 'h:mm a')
+  if (!timezone) return formatted
+  return `${formatted} ${timezoneShortLabel(timezone)}`
 }
 
 export function formatReminderDate(date: string) {
@@ -154,6 +198,26 @@ function weekdayNames(days: ReminderWeekday[]) {
   if (labels.length === 1) return labels[0]
   if (labels.length === 2) return `${labels[0]} and ${labels[1]}`
   return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`
+}
+
+const WEEKDAY_ABBR: Record<ReminderWeekday, string> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+}
+
+function weekdayShortNames(days: ReminderWeekday[]) {
+  const labels = [...days]
+    .sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b))
+    .map((day) => WEEKDAY_ABBR[day])
+  if (labels.length === 0) return ''
+  if (labels.length === 1) return labels[0]
+  if (labels.length === 2) return `${labels[0]} & ${labels[1]}`
+  return labels.join(', ')
 }
 
 function endBound(rule: Survey360ReminderRule, dueDate: string | null) {
@@ -272,37 +336,63 @@ export function validateReminderRule(rule: Survey360ReminderRule, dueDate: strin
   return null
 }
 
-export function summarizeReminderRule(rule: Survey360ReminderRule, dueDate: string | null) {
-  const time = formatReminderTime(rule.time)
+function reminderCadenceLabel(rule: Survey360ReminderRule, compact = false) {
+  if (rule.interval === 'daily') return 'Daily'
+  if (rule.interval === 'every_n_days') {
+    const n = rule.intervalCount ?? 1
+    return n === 1 ? 'Daily' : `Every ${n} days`
+  }
+  if (rule.interval === 'weekly' || rule.interval === 'every_n_weeks') {
+    const days = compact ? weekdayShortNames(rule.weekdays ?? []) : weekdayNames(rule.weekdays ?? [])
+    const n = rule.interval === 'every_n_weeks' ? Math.max(1, rule.intervalCount ?? 1) : 1
+    if (n === 1) return compact ? `Weekly on ${days}` : `Every ${days}`
+    return `Every ${n} weeks on ${days}`
+  }
+  if (rule.interval === 'monthly') return 'Monthly'
+  return 'Repeats'
+}
+
+function reminderEndLabel(rule: Survey360ReminderRule, dueDate: string | null, compact = false) {
+  if (rule.endKind === 'until_due_date' && dueDate) {
+    return `until ${formatReminderDate(dueDate)}`
+  }
+  if (rule.endKind === 'on_date' && rule.endDate) {
+    return `until ${formatReminderDate(rule.endDate)}`
+  }
+  if (rule.endKind === 'after_n') {
+    const count = rule.occurrenceCount ?? 0
+    if (compact) return `for ${count} send${count === 1 ? '' : 's'}`
+    return `for ${count} occurrence${count === 1 ? '' : 's'}`
+  }
+  return ''
+}
+
+/** Compact table label: one-time date/time, or Next + cadence + end for recurring. */
+export function formatDeliveryScheduleLabel(rule: Survey360ReminderRule, dueDate: string | null) {
+  const time = formatReminderTime(rule.time, rule.timezone)
   if (rule.mode === 'one_time' && rule.date) {
-    return `${formatReminderDate(rule.date)} at ${time}`
+    return `${formatReminderDate(rule.date)} ${time}`
+  }
+
+  const next = nextFiring(rule, dueDate)
+  const nextPart = next ? `Next: ${formatReminderDate(next)} ${time}` : `Next: — ${time}`
+  const cadence = reminderCadenceLabel(rule, true)
+  const ending = reminderEndLabel(rule, dueDate, true)
+  return ending ? `${nextPart} · ${cadence} · ${ending}` : `${nextPart} · ${cadence}`
+}
+
+export function summarizeReminderRule(rule: Survey360ReminderRule, dueDate: string | null) {
+  const time = formatReminderTime(rule.time, rule.timezone)
+  if (rule.mode === 'one_time' && rule.date) {
+    return `${formatReminderDate(rule.date)} ${time}`
   }
 
   const count = generateOccurrences(rule, dueDate).length
   const start = rule.startDate ? formatReminderDate(rule.startDate) : 'the start date'
-  let cadence = 'Repeats'
-  if (rule.interval === 'daily') cadence = 'Every day'
-  if (rule.interval === 'every_n_days') {
-    const n = rule.intervalCount ?? 1
-    cadence = n === 1 ? 'Every day' : `Every ${n} days`
-  }
-  if (rule.interval === 'weekly' || rule.interval === 'every_n_weeks') {
-    const names = weekdayNames(rule.weekdays ?? [])
-    const n = rule.interval === 'every_n_weeks' ? Math.max(1, rule.intervalCount ?? 1) : 1
-    cadence = n === 1 ? `Every ${names}` : `Every ${n} weeks on ${names}`
-  }
-  if (rule.interval === 'monthly') cadence = 'Monthly'
+  const cadence = reminderCadenceLabel(rule)
+  const ending = reminderEndLabel(rule, dueDate)
 
-  let ending = ''
-  if (rule.endKind === 'until_due_date' && dueDate) {
-    ending = `until ${formatReminderDate(dueDate)} (due date)`
-  } else if (rule.endKind === 'on_date' && rule.endDate) {
-    ending = `until ${formatReminderDate(rule.endDate)}`
-  } else if (rule.endKind === 'after_n') {
-    ending = `for ${rule.occurrenceCount} occurrence${rule.occurrenceCount === 1 ? '' : 's'}`
-  }
-
-  return `${cadence} at ${time}, starting ${start}${ending ? `, ${ending}` : ''}. ${count} occurrence${count === 1 ? '' : 's'}.`
+  return `${cadence} ${time}, starting ${start}${ending ? `, ${ending}` : ''}. ${count} occurrence${count === 1 ? '' : 's'}.`
 }
 
 const today = todayStamp()
@@ -312,8 +402,9 @@ export const mockSurvey360ReminderRules: Survey360ReminderRule[] = [
     id: 'rem_thankyou_today',
     deploymentId: 'dep_thank_you',
     mode: 'one_time',
-    date: today <= '2026-10-31' ? today : '2026-10-31',
+    date: today <= '2026-12-15' ? today : '2026-12-15',
     time: '09:00',
+    kind: 'invitation',
     ...composeFields('evaluator'),
   },
   {
@@ -322,9 +413,10 @@ export const mockSurvey360ReminderRules: Survey360ReminderRule[] = [
     mode: 'recurring',
     interval: 'weekly',
     weekdays: [1],
-    startDate: '2026-10-20',
+    startDate: '2026-11-24',
     time: '09:00',
     endKind: 'until_due_date',
+    kind: 'reminder',
     ...composeFields('subject'),
   },
   {
@@ -333,18 +425,20 @@ export const mockSurvey360ReminderRules: Survey360ReminderRule[] = [
     mode: 'recurring',
     interval: 'every_n_days',
     intervalCount: 3,
-    startDate: '2026-10-22',
+    startDate: '2026-11-26',
     time: '10:00',
     endKind: 'on_date',
-    endDate: '2026-10-31',
+    endDate: '2026-12-15',
+    kind: 'reminder',
     ...composeFields('evaluator'),
   },
   {
     id: 'rem_thankyou_final',
     deploymentId: 'dep_thank_you',
     mode: 'one_time',
-    date: '2026-10-30',
+    date: '2026-12-10',
     time: '16:00',
+    kind: 'invitation',
     ...composeFields('subject'),
   },
   {
@@ -353,10 +447,11 @@ export const mockSurvey360ReminderRules: Survey360ReminderRule[] = [
     mode: 'recurring',
     interval: 'weekly',
     weekdays: [1, 3],
-    startDate: '2026-10-20',
+    startDate: '2026-11-24',
     time: '08:30',
     endKind: 'after_n',
     occurrenceCount: 4,
+    kind: 'reminder',
     ...composeFields('evaluator'),
   },
   {

@@ -1,226 +1,224 @@
-# PRD: Text analysis
+# PRD: Text analysis (Lite · Advanced · Widget UI)
 
 Module: Lifecycle Surveys — Analytics Dashboards  
 Route: Dashboard canvas widget (`text_analysis`)  
 Catalog title: **Text analysis**  
-Catalog description: Use AI to classify open ended questions
+Catalog description: Use AI to classify open ended questions  
+
+Sources:
+- Lite classification + visualization: [Text analysis & Sentiment analysis](https://docs.google.com/presentation/d/1a7AEMN3LLCWrlUPkrbf5vZ-jLa1QNUjw4kaJBTB--Fk/edit?usp=sharing)
+- Advanced packaging + create flow: locked to the current prototype
+
+This file is the product source of truth for the prototype. Prefer it wherever slide decks conflict.
+
+**Structure**
+
+1. [Lite](#1-lite) — free package, system topics, TextAI Lite classification  
+2. [Advanced](#2-advanced) — paid package, custom / AI codebook, AI credits  
+3. [Widget UI](#3-widget-ui) — shared canvas experience for both packages  
+
+Sentiment is an **optional display mode** on the same widget for both packages — not a separate catalog item and not what makes Advanced paid.
 
 ---
 
-## One-sentence summary
+## Shared framing
 
-Text analysis turns free-text survey answers into a ranked list of **topics** so people leaders can see **what employees are talking about** and **how often**, then read the comments. **Sentiment analysis** is an optional last step in widget creation.
+### Problem
 
----
+Closed-ended scores say *how well* things are going. Open text says *why* — but hundreds of raw comments are unreadable.
 
-## Why this widget exists
+Priya (HR Admin) needs to go from “we collected 368 comments” to “Leadership Communication is the top topic (42 mentions), mostly negative — here are the comments.”
 
-Closed-ended scores (scorecard, eNPS, heatmap) tell you *how well* something is going. They do not tell you *why*.
+### Solution
 
-Open-ended questions are where employees name the real issues — unclear direction, meeting load, pay, tools — but a raw dump of hundreds of comments is unreadable. HR Admins and people leaders need a structured view of that text so they can:
+One catalog widget — **Text analysis** — with two create packages (**Lite** / **Advanced**) that land on the **same Widget UI**. What differs is how topics are defined and whether AI credits apply.
 
-1. See the topics that come up most often.
-2. Optionally judge whether a topic is mostly a complaint, mixed, or a strength.
-3. Drill from a topic into the verbatim comments that created it.
-4. Take action from evidence, not from one anecdote.
+| | Lite | Advanced |
+|---|---|---|
+| Cost | Free | AI credits |
+| Topics from | System taxonomy (predefined) | Generate with QP AI, upload template, or upload report codebook |
+| Create | Name → source (1 question) → optional sentiment | Name → source (multi-question) → model set up (+ sentiment) |
+| Canvas UI | Section 3 | Section 3 (identical) |
 
-Sentiment is **not a second catalog widget**. It is turned on in **step 3 (Sentiment analysis)** when creating Text analysis.
+There is **no upgrade-in-place** from Lite → Advanced. Create a new Advanced widget when needed.
 
----
+### Who it is for
 
-## Who it is for
-
-| Role | What they use it for |
+| Role | Use |
 |---|---|
-| HR Admin / People Analytics | Spot recurring topics after a pulse, engagement, onboarding, or exit survey |
-| People leader reading a shared dashboard | Understand what their population is saying, then open comments |
-| Action planning | Pick a high-volume or highly negative topic as the starting point for an initiative |
+| HR Admin / People Analytics (primary) | Classify open text after pulse, engagement, onboarding, exit |
+| People leader on a shared dashboard | Understand their population, open comments for evidence |
+| Action planning | Pick a high-volume or highly negative topic to work on |
 
-Primary user of the dashboard remains the HR Admin. Employees do not see this widget while taking a survey.
+Employees do not see this widget while taking a survey.
 
----
+### What it is not
 
-## What it is (and is not)
-
-**It is:** one dashboard widget, bound to **one open-ended question**, that classifies responses into topics and optional sub-topics.
-
-**It is not:**
-
-- **Text report** — that widget lists verbatim comments with attribution. It does not classify topics.
-- **Scorecard sentiment bars** — those are favorability splits on *closed-ended* marker scores (Unfavorable / Neutral / Favorable). Text analysis sentiment is Negative / Neutral / Positive on *open text*.
-- A word cloud. Topics are a ranked hierarchy, not a cloud of words.
-- A separate “Sentiment analysis” widget.
+- **Text report** — raw quotes, no topic classification  
+- **Scorecard sentiment** — Unfavorable / Neutral / Favorable on closed-ended markers  
+- A word cloud  
+- A separate “Sentiment analysis” catalog widget  
 
 ---
 
-## Problem this solves
+## 1. Lite
 
-HR Admins need to go from “we collected 368 comments” to “Leadership Communication is the top topic (42 mentions), mostly negative, and here are the comments about Unclear direction.”
+### Why Lite exists
 
----
+Most admins need a fast, trustworthy read of open-ended comments without configuring a model. Lite uses **TextAI Lite** against **predefined system topics and sub-topics**, with a revamped visualization (Section 3).
 
-## Data the widget shows
+Compared to older keyword-only approaches (e.g. Pathos-style matching), TextAI Lite classifies by **context**, not only exact keywords — so comments are not left unanalysed when the exact phrase is missing.
 
-Prototype data: `mockTextAnalysisData` and `mockTextAnalysisComments` in `src/data/mock/analyticsData.ts`.  
-Component: `src/components/modules/analytics/widgets/TextAnalysisWidget.tsx`.
+### What Lite includes
 
-The widget header shows the analysis name as the title (teal), with the survey name and source question underneath.
+- Free — no AI credits  
+- Topics / sub-topics from the product taxonomy (Admin: Industry → Topic → Sub-topic)  
+- Optional sentiment mode (`config.showSentiment`)  
+- One open-ended question per widget  
+- Same Widget UI as Advanced (Section 3)
 
-Each **topic** has:
+### Create flow (Lite)
 
-- Name (e.g. Leadership Communication, Work-Life Balance, Compensation)
-- Mention count — number of responses that include this topic
-- Sentiment mix — counts of Negative, Neutral, and Positive among those mentions
-- Optional **sub-topics** (e.g. Unclear direction, Delayed decisions, Town halls)
-
-Mention count for a topic equals the sum of its sentiment mix. When sub-topics exist, the topic’s mentions are the union of its sub-topics.
-
-Each **comment** has:
-
-- Parent topic (and sub-topic when applicable)
-- Sentiment (negative / neutral / positive)
-- Full response text
-- A highlight phrase — the part of the comment that maps to the topic or sub-topic
-
-Topics are sorted by mention count, highest first. Long topic names truncate in the row and show in full on hover.
-
-Dashboard filters scale mention and sentiment counts the same way other widgets shrink when a population is filtered. Below the anonymity threshold, `FilteredWidgetGuard` hides the content.
-
----
-
-## Two modes
-
-`config.showSentiment` is set in create-widget **step 3: Sentiment analysis**. It is off by default. There is no toggle on the widget itself.
-
-### Text analysis only (`showSentiment` off)
-
-**Topics breakdown** — a ranked horizontal bar chart. Use **Topic** / **Sub-topic**, never “theme”.
-
-- Teal widget title (the analysis name, e.g. “What employees like the most about the company/job”).
-- Survey name and source question under the title.
-- Summary strip: **Total responses**, **Topics** (count, with sub-topic count), **Top topic** (clickable).
-- Ranked rows: rank badge (top 3 filled), topic name, bar on a light track (navy → sky as volume drops), **Responses**, **Share** (% of all responses).
-- Topics with sub-topics have a chevron. Expanding shows each sub-topic as an indented row with its own thinner bar, responses, and share. The first topic with sub-topics is expanded by default.
-- Click any topic or sub-topic row to read its responses.
-
-No sentiment bars, no Topic map, no sentiment filter.
-
-### Sentiment analysis (`showSentiment` on)
-
-Summary strip at the top, four tiles:
-
-- **Responses analysed** — total (or the filtered sentiment’s count and its share), with the number of topics detected
-- **Overall sentiment** — one stacked Negative / Neutral / Positive bar for all responses, then each sentiment’s % and response count. No net sentiment score.
-- **Strongest topic** — highest net sentiment among topics with at least 10 responses
-- **Biggest concern** — lowest net sentiment among topics with at least 10 responses
-
-Strongest topic and Biggest concern open that topic’s responses.
-
-Filters:
-
-- **Sentiment** — button group All / Negative / Neutral / Positive, each with its count. Choosing one sentiment **slices the analysis** to that sentiment only: comment counts, bars, and the topic map all use only those responses.
-- **Topic** — all topics, or one topic
-- **Sub-topic** — enabled after a topic is chosen
-
-Tabs:
-
-- **Sentiment by topic** — 100% stacked sentiment bar with Topic, Responses, and Net
-- **Topic map** — topic circles with sub-topic circles nested inside, plus a “How to read this map” panel
-
-There is no **View responses** button. Click a topic name, a bar segment, or a map circle to read comments.
-
----
-
-## Sentiment by topic
-
-- Columns: **Topic**, **Responses**, the sentiment chart, **Net** (right-aligned).
-- The chart is a **100% stacked bar** per topic, always in the same order: Negative (red), Neutral (amber), Positive (green) — the same colors as the Scorecard sentiment bar. Each segment prints its percentage inside it; the three add up to 100%.
-- The Negative / Neutral / Positive legend is the header of the bar column, centred over the bars. Click a segment to open that sentiment’s responses.
-- **Net** = % positive − % negative (−100 to +100), colored green / amber / red.
-- Rows are ordered by responses, highest first. Headers are labels only (no sort arrows).
-- Click the topic name to open comments for the current filter.
-
-When the Sentiment filter is Negative (or Neutral / Positive), the chart switches to single-color bars of that sentiment’s count, and **Net** becomes **% of topic** — the share of that topic’s comments in that sentiment. Topics with zero comments in that sentiment are hidden.
-
----
-
-## Topic map methodology
-
-Comments are classified into topics and sub-topics.
-
-- **Each large circle** = one topic, labelled at the top. Its **sub-topics are circles nested inside it** — no drill-in needed. Topics without sub-topics are a single solid circle.
-- **Size** = number of responses. Area scales with volume, so twice the area means twice the responses. Sub-topic circles are sized relative to each other within their topic.
-- **Color** = net sentiment (% positive − % negative) in five bands using the Scorecard / eNPS palette: −100 to −40 (deep red), −39 to −10 (red), −9 to +9 (amber), +10 to +39 (green), +40 to +100 (deep green). A topic circle’s outline and light tint use the topic’s overall score; each sub-topic circle is filled with its own score. The bands are listed as a legend.
-- Click a topic or sub-topic circle to read its responses. Hover shows the full name, count, and net score.
-- Circles are packed largest-first toward the centre; position carries no meaning.
-- A sentiment filter recalculates size and color from **only that sentiment’s comments**, so every bubble takes that sentiment’s color.
-
-This explanation is shown in a “How to read this map” panel beside the chart.
-
----
-
-## Hierarchy
-
-Topics with sub-topics have a chevron. Expanding a topic reveals its sub-topics without leaving the widget.
-
-- Chevron expands or collapses. It does not open comments.
-- Clicking the topic name opens comments for that row.
-- Clicking a sentiment segment opens that sentiment.
-- Sub-topic names are visually lighter than parent topics.
-- A topic with no sub-topics (e.g. Benefits) has no chevron.
-
----
-
-## Reading comments
-
-Clicking a topic name, bar, or map circle opens a modal titled with that topic or sub-topic.
-
-**Always:**
-
-- The modal lists the actual responses that contributed to that row.
-- The relevant topic/sub-topic phrase is highlighted in the comment text.
-
-When sentiment is on:
-
-- The modal opens on the sentiment that was clicked, or the current Sentiment filter.
-- Pills at the top switch the list: **All**, **Negative**, **Neutral**, **Positive**, each with a count.
-- Every comment also shows its own sentiment label.
-
-Close returns to the widget.
-
----
-
-## Creating the widget
-
-Add widget → **Text analysis**.
+Add widget → **Text analysis** → **Lite**
 
 | Step | What the user does |
 |---|---|
-| Widget | Choose Text analysis |
-| Settings | Name and description |
-| Source | Pick one survey and deployment, then **one question** (single-select radios). Label is **Question**. |
-| Sentiment analysis | Toggle **Include sentiment analysis** (off by default). There is **no Widget size** control. |
+| Package | Choose **Lite** |
+| Settings | Name (teal widget title) and description. No Widget size control. |
+| Source | One survey, one deployment, **one** open-ended question (single-select). Label: **Question**. |
+| Sentiment analysis | Toggle **Include sentiment analysis** (off by default). |
 
-New Text analysis widgets are placed full width. Users can still resize on the canvas.
+Config: `analysisMode: 'lite'`, `showSentiment` optional.
+
+### Lite in scope
+
+- TextAI Lite topic + sub-topic classification  
+- Optional Negative / Neutral / Positive on free text  
+- Bound to one open-ended question in one deployment  
+- Dashboard filters scale counts; below anonymity threshold, Filtered Widget Guard hides content  
+
+### Lite out of scope
+
+- Custom codebook upload or AI-generated topics (that is Advanced)  
+- Multi-question create in one run  
+- Industry selection at widget create  
+- AI credits  
 
 ---
 
-## Why these design choices
+## 2. Advanced
 
-| Choice | Reason |
+### Why Advanced exists
+
+Some programs need the model shaped to **their** language: a modeling goal, their codebook, translation, censored sub-themes, optional expert review. That richer path costs **AI credits**. The finished widget still looks like Section 3 — Advanced is packaging and create, not a second visualization.
+
+### What Advanced includes
+
+- Paid — **AI credits** (balance shown in product; footer on every Advanced create step)  
+- Codebook: **Generate with QuestionPro AI** | **Upload from template file** | **Upload from report codebook**  
+- Modeling goal (required)  
+- Language for themes / sub-themes; **Also translate verbatim**  
+- **Enable censored sub-themes**; **QuestionPro expert review**  
+- Multi-select open-ended questions → **one widget per question**, same base name  
+- Optional sentiment on the model set up step  
+- Same Widget UI as Lite (Section 3)
+
+### Create flow (Advanced)
+
+Add widget → **Text analysis** → **Advanced** (blocked when AI credits = 0)
+
+| Step | What the user does |
 |---|---|
-| Original list vs Sentiment views | Topic classification and sentiment mix are different jobs. Sentiment stays optional. |
-| Sentiment by topic + Topic map | Table for mix and volume; map for structure. Same data, two readings. |
-| Filter slices the analysis | “Show me negative” means counts, bars, and map are negative-only — not a highlight on the full mix. |
-| Three sentiments only | Negative / Neutral / Positive matches how comments are labeled. |
-| No View responses | Topic names, bars, and map circles already open comments. |
-| Topic, not Theme | Matches the taxonomy (Industry → Topic → Sub-topic) in Admin. |
+| Package | Choose **Advanced**; see **AI credits available** |
+| Settings | Base **widget name** and description |
+| Source | Survey, deployment, open-ended questions (**multi-select** allowed) |
+| Model set up | Language, translate verbatim, modeling goal, codebook (+ upload when needed), additional settings, **Include sentiment analysis** |
+
+On create with N questions → N widgets, each with the same Advanced model config and base name.
+
+Config: `analysisMode: 'advanced'`, `showSentiment`, plus `language`, `translateVerbatim`, `modelingGoal`, `codebookSource`, `codebookFileName?`, `censoredSubThemes`, `expertReview`.
+
+### AI credits
+
+- Shown on the package step (balance only) and in the modal footer for the whole Advanced path  
+- Product rule: consumption based on **number of comments analysed**  
+- Prototype: mock balance; **block Advanced at 0** with recharge; do not simulate full metering math  
+
+### Advanced in scope
+
+- Package chooser Lite vs Advanced  
+- Fixed two-column model set up (Language / Modeling | Codebook / Additional settings) + sentiment card  
+- Multi-question → multiple widgets  
+- Zero-credit gate + recharge stub  
+
+### Advanced out of scope
+
+- Upgrade a Lite widget to Advanced in place  
+- Real credit metering engine in the prototype  
+- Changing the canvas Widget UI vs Lite  
 
 ---
 
-## Default layout
+## 3. Widget UI
 
-Full width, 16 grid rows (`w: 12`, `h: 16`) so filters, tabs, and the topic map fit.
+Applies to **both Lite and Advanced**. Package only changes topic source and create — not how Priya reads the widget.
+
+Optional mode is set at create via **Include sentiment analysis** (`config.showSentiment`, default off).
+
+### Mode A — Text analysis only (`showSentiment` off)
+
+**Topics breakdown** — the whole widget. No sentiment bars, map, or sentiment filter.
+
+- Teal title (analysis name); survey name + source question underneath  
+- Summary strip: **Total responses** · **Topics** (with sub-topic count) · **Top topic**  
+- Ranked rows: rank badge, topic name, bar (navy → sky as volume drops), **Responses**, **Share**  
+- Chevron expands sub-topics in place (first topic with sub-topics expanded by default)  
+- Click topic / sub-topic **name** to open comments  
+
+### Mode B — Sentiment analysis (`showSentiment` on)
+
+**Summary strip (four tiles)**
+
+| Tile | Content |
+|---|---|
+| Responses analysed | Total (or filtered sentiment count + share); topics detected |
+| Overall sentiment | One stacked Negative / Neutral / Positive bar; % and counts. No net score on this tile. |
+| Strongest topic | Highest net among topics with ≥ 10 responses (click opens comments) |
+| Biggest concern | Lowest net among topics with ≥ 10 responses (click opens comments) |
+
+**Filters** (one row): **Sentiment** (All / Negative / Neutral / Positive) · **Topic** · **Sub-topic** (enabled after a topic is picked).
+
+The Sentiment filter **slices** the analysis: counts, bars, and Topic map use only that sentiment’s comments — not a highlight on the full mix.
+
+**Tabs**
+
+1. **Sentiment by topic** — Topic · Responses · 100% stacked bar (Neg / Neu / Pos, Scorecard colors) · **Net** (% positive − % negative). Ordered by Responses desc; headers are labels only (no sort toggles). With a sentiment filter on: single-color bars; Net becomes **% of topic**; zero rows hidden.  
+2. **Topic map** — large circle = topic; sub-topics nested inside. Size = responses (area-proportional). Color = net sentiment in five red / amber / green bands (Scorecard / eNPS palette). Position has no meaning. Sentiment filter recalculates size/color from that sentiment only. “How to read this map” panel beside the chart.
+
+Click topic name, bar segment, or map circle to open comments. No separate **View responses** control.
+
+### Reading comments
+
+Modal titled by topic / sub-topic. Relevant phrase highlighted. With sentiment on: pills **All / Negative / Neutral / Positive** and per-comment sentiment labels.
+
+### Topic / Sub-topic hierarchy
+
+| Behaviour | Rule |
+|---|---|
+| Chevron | Expand / collapse only — does **not** open comments |
+| Name click | Opens comments (list view) |
+| No sub-topics | No chevron |
+| Sub-topic rows | Visually lighter than parents |
+| Mentions | Topic mentions = union of sub-topics / sum of sentiment mix (no double-count) |
+| Wording | Always **Topic** / **Sub-topic** — never Theme |
+
+### Layout defaults
+
+Full width, 16 grid rows (`w: 12`, `h: 16`). Resizable on the canvas after create. No Widget size control in create.
+
+### Dashboard filters & anonymity
+
+Dashboard filters scale mention and sentiment counts like other widgets. Below the anonymity threshold, Filtered Widget Guard hides content.
 
 ---
 
@@ -228,28 +226,36 @@ Full width, 16 grid rows (`w: 12`, `h: 16`) so filters, tabs, and the topic map 
 
 | Widget | Relationship |
 |---|---|
-| Text report | Same source type (open text). Report shows raw quotes; Text analysis shows classified topics. |
-| Summary & Recommendations | May cite topics at a narrative level. Text analysis is the inspectable evidence underneath. |
-| Scorecard | Closed-ended marker scores. Complementary, not a substitute for comments. |
+| Text report | Same open-text source; raw quotes vs classified topics |
+| Summary & Recommendations | Narrative; Text analysis is inspectable evidence |
+| Scorecard | Closed-ended markers; complementary for *how well* vs *why* |
 
 ---
 
 ## Prototype notes
 
-- Topic classification and sentiment labels are mocked. There is no live NLP service in this prototype.
-- Comment text is generated from templates so lists are long enough to demo scrolling and highlighting. Real comments would be unique.
-- Widget title in the catalog is **Text analysis**. Sentiment is optional (`config.showSentiment`).
-- `PRD.md` (EX-04) still describes an older concept: a word cloud plus a separate Sentiment catalog item. This document is the source of truth for the current widget.
+- Classification and sentiment labels are mocked (no live NLP)  
+- AI credits are mock balance + zero gate + recharge stub  
+- Multi-question Advanced create adds multiple canvas widgets in one confirm  
+- Root `PRD.md` (EX-04) may still mention older catalog wording; **this file wins**  
 
 ---
 
 ## Acceptance check
 
-- Create flow last step is labeled **Sentiment analysis** and contains the include toggle.
-- Text analysis only: **Topics breakdown** horizontal bars with expandable sub-topics; no sentiment mix, map, or sentiment filter; no “theme” wording.
-- Sentiment on: **Sentiment by topic** and **Topic map**; filters Topic / Sub-topic / Sentiment; no View responses.
-- Sentiment filter slices counts, bars, map, and the Responses analysed tile to that sentiment.
-- Topic map nests sub-topic circles inside topic circles and shows the methodology panel (size = responses, color = net sentiment band).
-- Sentiment by topic is a labelled 100% stacked bar (Negative / Neutral / Positive) with Responses and right-aligned Net; legend centred over the bars.
-- Top of the sentiment widget shows Responses analysed, the Overall sentiment breakdown (no net score), Strongest topic and Biggest concern.
-- Labels say **Topic** / **Sub-topic**, not Theme / Sub-theme.
+**Lite**
+- Package Lite → Settings → Source (one open-ended question) → optional Sentiment  
+- Topics from system taxonomy; no credits UI required  
+
+**Advanced**
+- Package Advanced shows AI credits; blocked at 0 with recharge  
+- Settings → Source (multi-select) → Model set up (language, goal, codebook, additional, sentiment)  
+- Credits visible in footer on Advanced steps  
+- N questions → N widgets, one base name  
+- Codebook: AI / template upload / report codebook  
+
+**Widget UI (both)**
+- Sentiment off: Topics breakdown only  
+- Sentiment on: summary strip, Sentiment by topic, Topic map, slicing Sentiment filter  
+- Comments modal with highlights (+ sentiment pills when on)  
+- Topic / Sub-topic wording; chevron ≠ open comments  

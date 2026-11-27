@@ -245,6 +245,7 @@ export function LifecycleSendWorkspace({
   )
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<Survey360ReminderRule | null>(null)
+  const [sendConfirmOpen, setSendConfirmOpen] = useState(false)
   const [scheduleQuery, setScheduleQuery] = useState('')
   const [scheduleFilter, setScheduleFilter] = useState<(typeof SCHEDULE_FILTERS)[number]>(SCHEDULE_FILTERS[0])
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([])
@@ -470,7 +471,7 @@ export function LifecycleSendWorkspace({
     setHistory((current) => [batch, ...current])
   }
 
-  function sendEmail() {
+  function requestSend() {
     if (recipients.length === 0) {
       showToast({
         variant: 'info',
@@ -486,6 +487,10 @@ export function LifecycleSendWorkspace({
       showToast({ variant: 'info', message: 'Buy credits to send by SMS or Slack.' })
       return
     }
+    setSendConfirmOpen(true)
+  }
+
+  function sendEmail() {
     const overlap = section === 'reminders' ? reminderOverlapMessage(recipients) : ''
     if (overlap) showToast({ variant: 'info', message: overlap })
     const channels = channelLabel(deliveryModes)
@@ -581,8 +586,8 @@ export function LifecycleSendWorkspace({
       message: exists
         ? 'Schedule updated'
         : nextRule.kind === 'invitation'
-          ? 'Invitation scheduled'
-          : 'Reminder scheduled',
+          ? 'Invitation scheduled — view it under Scheduled'
+          : 'Reminder scheduled — view it under Scheduled',
     })
     setSection('scheduled')
   }
@@ -608,7 +613,7 @@ export function LifecycleSendWorkspace({
       subject: emailSubject,
       body: emailBody,
     })
-    window.setTimeout(() => setScheduleOpen(true), 0)
+    window.setTimeout(() => setScheduleOpen(true), 50)
   }
 
   const composerProps = {
@@ -639,8 +644,7 @@ export function LifecycleSendWorkspace({
     editorKey,
     recipientCount: recipients.length,
     recipientKind: 'employee',
-    onSend: sendEmail,
-    onSendTest: () => showToast({ variant: 'success', message: 'Test mail sent to your inbox' }),
+    onSend: requestSend,
     onSchedule: openScheduleFromCompose,
   }
 
@@ -691,7 +695,7 @@ export function LifecycleSendWorkspace({
       />
     ),
     helpText: 'Buy credits to send by SMS or Slack. Email does not use credits.',
-    sendLabel: deliveryModes.length === 1 && primaryMode === 'email' ? 'Send Mail' : 'Send',
+    sendLabel: 'Send',
   }
 
   const scheduledMails = useMemo(
@@ -1780,6 +1784,15 @@ export function LifecycleSendWorkspace({
         }}
       />
 
+      <ConfirmModal
+        open={sendConfirmOpen}
+        onOpenChange={setSendConfirmOpen}
+        title="Send now?"
+        description={`Send "${emailSubject.trim() || 'this message'}" to ${recipients.length} employee${recipients.length === 1 ? '' : 's'} (${inviteType.label})? This cannot be undone.`}
+        confirmLabel="Send"
+        onConfirm={sendEmail}
+      />
+
       <ScheduleReminderModal
         open={scheduleOpen}
         onOpenChange={setScheduleOpen}
@@ -1792,6 +1805,7 @@ export function LifecycleSendWorkspace({
         audienceOptions={LIFECYCLE_REMINDER_AUDIENCE_OPTIONS}
         defaultAudience="employee"
         variant="when"
+        allowRecurring={editingRule?.kind !== 'invitation'}
         onSave={saveReminderRule}
       />
 

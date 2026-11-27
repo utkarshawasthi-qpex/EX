@@ -16,9 +16,14 @@ import { preventModalDismiss } from '@/lib/modalProps'
 import { useRosterStore } from '@/lib/rosterStore'
 import { cn } from '@/lib/utils'
 import {
+  detectAdminTimezone,
+  formatDeliveryScheduleLabel,
   mockSurvey360ReminderRules,
   reminderScheduleStamp,
   ruleFiresOnDate,
+  scheduledRuleTypeLabel,
+  summarizeReminderRule,
+  timezoneShortLabel,
   todayStamp,
   type ReminderAudience,
   type Survey360ReminderRule,
@@ -38,10 +43,6 @@ const WuFormGroup = dynamic(
 )
 const WuInput = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuInput })),
-  { ssr: false },
-)
-const WuDatePicker = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuDatePicker })),
   { ssr: false },
 )
 const WuMenu = dynamic(
@@ -195,6 +196,7 @@ type MailBatch = {
   date: string
   status: string
   recipients: MailRecipientLog[]
+  ruleId?: string
 }
 
 type MailTemplateRow = {
@@ -258,7 +260,6 @@ const FROM_OPTIONS = [
 
 const HISTORY_TABS: { id: HistoryTab; label: string }[] = [
   { id: 'sent', label: 'Sent Mail' },
-  { id: 'scheduled', label: 'Scheduled Mail' },
   { id: 'member', label: 'Member Mail Logs' },
   { id: 'portal', label: 'Portal Mail Logs' },
 ]
@@ -269,7 +270,6 @@ const HISTORY_STATUS_OPTIONS = [
   { value: 'bounced', label: 'Bounced' },
   { value: 'failed', label: 'Failed' },
   { value: 'opened', label: 'Opened' },
-  { value: 'scheduled', label: 'Scheduled' },
 ]
 
 const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
@@ -408,13 +408,27 @@ function emailsSentLabel(batch: MailBatch) {
   return `${delivered}/${batch.recipients.length}`
 }
 
+const SCHEDULE_FILTERS = [
+  { value: 'all', label: 'All Invitations' },
+  { value: 'invitation', label: 'New Invitations' },
+  { value: 'reminder', label: 'Reminder Invitations' },
+] as const
+
+type ScheduleFilterValue = (typeof SCHEDULE_FILTERS)[number]['value']
+
 type DeploymentDetailProps = {
   deployment: Survey360Deployment
+  surveyName?: string
   onBack: () => void
   onUpdate: (deployment: Survey360Deployment) => void
 }
 
-export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDetailProps) {
+export function DeploymentDetail({
+  deployment,
+  surveyName = '360 Survey',
+  onBack,
+  onUpdate,
+}: DeploymentDetailProps) {
   const { showToast } = useWuShowToast()
   const { employees } = useRosterStore()
   const [section, setSection] = useState<WorkspaceSection>('selection')
@@ -538,13 +552,21 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
   ])
   const [selectedBatch, setSelectedBatch] = useState<MailBatch | null>(null)
   const [recipientStatus, setRecipientStatus] = useState(HISTORY_STATUS_OPTIONS[0])
-  const [editingDueDate, setEditingDueDate] = useState(false)
-  const [dueDateDraft, setDueDateDraft] = useState(deployment.dueDate ?? '')
   const [reminderRules, setReminderRules] = useState<Survey360ReminderRule[]>(() =>
     mockSurvey360ReminderRules.filter((rule) => rule.deploymentId === deployment.id),
   )
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<Survey360ReminderRule | null>(null)
+  const [sendConfirmOpen, setSendConfirmOpen] = useState(false)
+  const [ruleToDelete, setRuleToDelete] = useState<Survey360ReminderRule | null>(null)
+  const [sendNowRule, setSendNowRule] = useState<Survey360ReminderRule | null>(null)
+  const [viewRule, setViewRule] = useState<Survey360ReminderRule | null>(null)
+  const [scheduleQuery, setScheduleQuery] = useState('')
+  const [scheduleFilter, setScheduleFilter] = useState<(typeof SCHEDULE_FILTERS)[number]>(
+    SCHEDULE_FILTERS[0],
+  )
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<Set<string>>(new Set())
+  const deliveryScheduleHeader = `Delivery Schedule (${timezoneShortLabel(detectAdminTimezone())})`
 
   useEffect(() => {
     setReminderRules(mockSurvey360ReminderRules.filter((rule) => rule.deploymentId === deployment.id))
@@ -772,15 +794,17 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
     status = 'Delivery Successful',
     recipientStatus = 'Sent',
     at?: string,
+    options?: { subject?: string; ruleId?: string },
   ) {
     const time = at ?? formatStamp(new Date())
     const batch: MailBatch = {
       id: `hist_${Date.now()}`,
       tab,
       mailType: historyMailType(mailType),
-      subject: emailSubject,
+      subject: options?.subject ?? emailSubject,
       date: time,
       status,
+      ruleId: options?.ruleId,
       recipients: targets.map((target, index) => ({
         id: `hist_${Date.now()}_${index}`,
         to: target.email,
@@ -814,12 +838,69 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
     : `All Evaluators (${evaluators.length})`
   const toOptions = [{ value: 'all', label: toLabel }]
 
+  function requestSend() {
+    if (toPool.length === 0) {
+      showToast({
+        variant: 'info',
+        message: toIsSubjects
+          ? 'Add subjects on Participant Selection before sending.'
+          : 'Add evaluators on Participant Selection before sending.',
+      })
+      setSection('selection')
+      return
+    }
+    if (!emailSubject.trim() || !emailBody.trim()) {
+      showToast({ variant: 'info', message: 'Add a subject and message before sending.' })
+      return
+    }
+    setSendConfirmOpen(true)
+  }
+
   const visibleHistory = useMemo(
     () => history.filter((batch) => batch.tab === historyTab),
     [history, historyTab],
   )
-  const scheduledMails = history.filter((batch) => batch.tab === 'scheduled')
-  const scheduledEmpty = scheduledMails.length === 0
+  const visibleScheduledRules = useMemo(() => {
+    const query = scheduleQuery.trim().toLowerCase()
+    return reminderRules.filter((rule) => {
+      const kind: ScheduleFilterValue = rule.kind === 'invitation' ? 'invitation' : 'reminder'
+      if (scheduleFilter.value !== 'all' && kind !== scheduleFilter.value) return false
+      if (!query) return true
+      return (
+        scheduledRuleTypeLabel(rule).toLowerCase().includes(query) ||
+        rule.subject.toLowerCase().includes(query) ||
+        formatDeliveryScheduleLabel(rule, deployment.dueDate).toLowerCase().includes(query) ||
+        summarizeReminderRule(rule, deployment.dueDate).toLowerCase().includes(query) ||
+        rule.from.toLowerCase().includes(query)
+      )
+    })
+  }, [reminderRules, scheduleFilter.value, scheduleQuery, deployment.dueDate])
+
+  const scheduledEmpty = reminderRules.length === 0
+  const allSchedulesSelected =
+    visibleScheduledRules.length > 0 &&
+    visibleScheduledRules.every((rule) => selectedScheduleIds.has(rule.id))
+  const someSchedulesSelected = visibleScheduledRules.some((rule) => selectedScheduleIds.has(rule.id))
+
+  function toggleAllSchedules(checked: boolean) {
+    setSelectedScheduleIds((current) => {
+      const next = new Set(current)
+      visibleScheduledRules.forEach((rule) => {
+        if (checked) next.add(rule.id)
+        else next.delete(rule.id)
+      })
+      return next
+    })
+  }
+
+  function toggleScheduleRow(id: string, checked: boolean) {
+    setSelectedScheduleIds((current) => {
+      const next = new Set(current)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
 
   const visibleRecipients = useMemo(() => {
     if (!selectedBatch) return []
@@ -894,8 +975,10 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
       subject: emailSubject,
       body: emailBody,
     })
-    window.setTimeout(() => setScheduleOpen(true), 0)
+    window.setTimeout(() => setScheduleOpen(true), 50)
   }
+
+  const scheduleAllowsRecurring = (editingRule?.kind ?? (section === 'reminders' ? 'reminder' : 'invitation')) !== 'invitation'
 
   function reminderOverlapMessage(people: { name: string; email: string }[]) {
     const today = todayStamp()
@@ -920,20 +1003,6 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
   }
 
   function sendEmail() {
-    if (toPool.length === 0) {
-      showToast({
-        variant: 'info',
-        message: toIsSubjects
-          ? 'Add subjects on Participant Selection before sending.'
-          : 'Add evaluators on Participant Selection before sending.',
-      })
-      setSection('selection')
-      return
-    }
-    if (!emailSubject.trim() || !emailBody.trim()) {
-      showToast({ variant: 'info', message: 'Add a subject and message before sending.' })
-      return
-    }
     const overlap = section === 'reminders' ? reminderOverlapMessage(toPool) : ''
     if (overlap) {
       showToast({ variant: 'info', message: overlap })
@@ -956,7 +1025,11 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
   }
 
   function saveReminderRule(rule: Survey360ReminderRule) {
-    const nextRule = { ...rule, deploymentId: deployment.id }
+    const nextRule = {
+      ...rule,
+      deploymentId: deployment.id,
+      mode: rule.kind === 'invitation' ? 'one_time' : rule.mode,
+    }
     const exists = reminderRules.some((item) => item.id === nextRule.id)
     const next = exists
       ? reminderRules.map((item) => (item.id === nextRule.id ? nextRule : item))
@@ -978,6 +1051,20 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
         'Scheduled',
         'Scheduled',
         reminderScheduleStamp(nextRule, deployment.dueDate),
+        { subject: nextRule.subject, ruleId: nextRule.id },
+      )
+    } else {
+      setHistory((current) =>
+        current.map((batch) =>
+          batch.ruleId === nextRule.id
+            ? {
+                ...batch,
+                subject: nextRule.subject,
+                date: reminderScheduleStamp(nextRule, deployment.dueDate),
+                mailType: historyMailType(scheduledRuleTypeLabel(nextRule)),
+              }
+            : batch,
+        ),
       )
     }
     showToast({
@@ -985,10 +1072,76 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
       message: exists
         ? 'Schedule updated'
         : nextRule.kind === 'invitation'
-          ? 'Invitation scheduled'
-          : 'Reminder scheduled',
+          ? 'Invitation scheduled — view it under Scheduled'
+          : 'Reminder scheduled — view it under Scheduled',
     })
     setSection('scheduled')
+  }
+
+  function deleteReminderRule(rule: Survey360ReminderRule) {
+    setReminderRules((current) => current.filter((item) => item.id !== rule.id))
+    setHistory((current) => current.filter((batch) => batch.ruleId !== rule.id))
+    showToast({ variant: 'success', message: 'Scheduled mail deleted' })
+  }
+
+  function sendScheduledNow(rule: Survey360ReminderRule, dismissSchedule: boolean) {
+    const audiencePool = rule.audience === 'evaluator' ? evaluators : subjects
+    if (audiencePool.length === 0) {
+      showToast({
+        variant: 'info',
+        message:
+          rule.audience === 'evaluator'
+            ? 'Add evaluators before sending.'
+            : 'Add subjects before sending.',
+      })
+      setSection('selection')
+      return
+    }
+    recordSend(
+      audiencePool.map((person) => ({ name: person.name, email: person.email })),
+      scheduledRuleTypeLabel(rule),
+      'sent',
+      'Delivery Successful',
+      'Sent',
+      undefined,
+      { subject: rule.subject, ruleId: rule.id },
+    )
+    if (rule.audience === 'evaluator') {
+      setEvaluators((current) => current.map((evaluator) => ({ ...evaluator, status: 'Invited' })))
+    } else {
+      setSubjects((current) => current.map((subject) => ({ ...subject, status: 'Invited' })))
+    }
+
+    const shouldDismiss = dismissSchedule || rule.mode === 'one_time'
+    if (shouldDismiss) {
+      setReminderRules((current) => current.filter((item) => item.id !== rule.id))
+      setHistory((current) =>
+        current.filter((batch) => !(batch.tab === 'scheduled' && batch.ruleId === rule.id)),
+      )
+      setSelectedScheduleIds((current) => {
+        const next = new Set(current)
+        next.delete(rule.id)
+        return next
+      })
+    }
+
+    showToast({
+      variant: 'success',
+      message: shouldDismiss
+        ? `Sent now — moved to Sent history`
+        : `Sent now — schedule kept for future sends`,
+    })
+    setSendNowRule(null)
+    setHistoryTab('sent')
+    setSection('history')
+  }
+
+  function requestSendNow(rule: Survey360ReminderRule) {
+    if (rule.mode === 'one_time') {
+      sendScheduledNow(rule, true)
+      return
+    }
+    setSendNowRule(rule)
   }
 
   const composerProps = {
@@ -1019,8 +1172,7 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
     editorKey,
     recipientCount: toPool.length,
     recipientKind: toIsSubjects ? 'subject' : 'evaluator',
-    onSend: sendEmail,
-    onSendTest: () => showToast({ variant: 'success', message: 'Test mail sent to your inbox' }),
+    onSend: requestSend,
     onSchedule: openScheduleFromCompose,
   }
 
@@ -1061,71 +1213,12 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
             <span aria-hidden>‹</span>
             Deployment - {deployment.name}
           </button>
-          <div className="flex flex-wrap items-center gap-2">
-            {editingDueDate ? (
-              <>
-                <div className="w-48">
-                  <WuDatePicker
-                    value={dueDateDraft ? new Date(`${dueDateDraft}T00:00:00`) : undefined}
-                    onChange={(date) => setDueDateDraft(date ? format(date, 'yyyy-MM-dd') : '')}
-                    variant="outlined"
-                    placeholder="Select due date"
-                  />
-                </div>
-                <WuButton
-                  variant="link"
-                  onClick={() => {
-                    setDueDateDraft('')
-                  }}
-                >
-                  Clear
-                </WuButton>
-                <WuButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setDueDateDraft(deployment.dueDate ?? '')
-                    setEditingDueDate(false)
-                  }}
-                >
-                  Cancel
-                </WuButton>
-                <WuButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const nextDue = dueDateDraft.trim() || null
-                    onUpdate({ ...deployment, dueDate: nextDue })
-                    setEditingDueDate(false)
-                    showToast({
-                      variant: 'success',
-                      message: nextDue ? `Due date set to ${formatDate(`${nextDue}T00:00:00`)}` : 'Due date cleared',
-                    })
-                  }}
-                >
-                  Save
-                </WuButton>
-              </>
-            ) : (
-              <>
-                <WuText size="sm" as="span" className="text-gray-600">
-                  Due date:{' '}
-                  <span className="font-medium text-gray-900">
-                    {deployment.dueDate ? formatDate(`${deployment.dueDate}T00:00:00`) : 'None'}
-                  </span>
-                </WuText>
-                <WuButton
-                  variant="link"
-                  onClick={() => {
-                    setDueDateDraft(deployment.dueDate ?? '')
-                    setEditingDueDate(true)
-                  }}
-                >
-                  {deployment.dueDate ? 'Edit' : 'Add due date'}
-                </WuButton>
-              </>
-            )}
-          </div>
+          <WuText size="sm" as="span" className="text-gray-600">
+            Due date:{' '}
+            <span className="font-medium text-gray-900">
+              {deployment.dueDate ? formatDate(`${deployment.dueDate}T00:00:00`) : 'None'}
+            </span>
+          </WuText>
         </div>
 
         <div className={cn('min-h-0 flex-1', mailSection ? 'overflow-hidden' : 'overflow-y-auto')}>
@@ -1427,64 +1520,114 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
 
         {section === 'scheduled' ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            <div className="mb-4">
-              <WuHeading size="sm" className="text-gray-900">
-                Scheduled
-              </WuHeading>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+              <WuButton
+                variant="primary"
+                onClick={() => openMailSection('invitations')}
+              >
+                + New Schedule
+              </WuButton>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="w-52">
+                  <WuInput
+                    variant="outlined"
+                    placeholder="Search"
+                    Icon={<span className="wm-search" />}
+                    iconPosition="left"
+                    value={scheduleQuery}
+                    onChange={(event) => setScheduleQuery(event.target.value)}
+                  />
+                </div>
+                <div className="w-52">
+                  <WuSelect
+                    data={[...SCHEDULE_FILTERS]}
+                    accessorKey={{ value: 'value', label: 'label' }}
+                    value={scheduleFilter}
+                    onSelect={(next) => {
+                      const option = (Array.isArray(next) ? next[0] : next) as
+                        | (typeof SCHEDULE_FILTERS)[number]
+                        | null
+                      if (option?.value) setScheduleFilter(option)
+                    }}
+                    variant="outlined"
+                  />
+                </div>
+              </div>
             </div>
 
             {scheduledEmpty ? (
               <EmptyState
                 icon="wm-calendar"
                 title="No scheduled emails"
-                description="Scheduled invitations and reminders for this deployment appear here."
+                description="Use + New Schedule or Schedule on Invitations / Reminders. Scheduled sends appear here."
+              />
+            ) : visibleScheduledRules.length === 0 ? (
+              <EmptyState
+                icon="wm-search-off"
+                title="No scheduled emails match this filter"
+                description="Try another search or filter."
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+                <table className="w-full min-w-[820px] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-gray-200 text-xs text-gray-500">
+                    <tr className="border-b border-gray-200 bg-gray-50 text-xs text-gray-500">
+                      <th className="w-10 px-3 py-2">
+                        <WuCheckbox
+                          checked={allSchedulesSelected}
+                          partial={someSchedulesSelected && !allSchedulesSelected}
+                          onChange={toggleAllSchedules}
+                        />
+                      </th>
+                      <th className="px-3 py-2 font-medium">{deliveryScheduleHeader}</th>
                       <th className="px-3 py-2 font-medium">Type</th>
                       <th className="px-3 py-2 font-medium">Subject</th>
-                      <th className="px-3 py-2 font-medium">Date</th>
-                      <th className="px-3 py-2 font-medium">Status</th>
                       <th className="px-3 py-2 font-medium" />
                     </tr>
                   </thead>
                   <tbody>
-                    {scheduledMails.map((batch) => (
-                      <tr key={batch.id} className="border-b border-gray-100">
-                        <td className="px-3 py-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            className="text-left font-medium text-blue-600 hover:underline"
-                            onClick={() => {
-                              setRecipientStatus(HISTORY_STATUS_OPTIONS[0])
-                              setSelectedBatch(batch)
-                            }}
-                          >
-                            {batch.mailType}
-                          </button>
-                        </td>
-                        <td className="px-3 py-3 text-gray-800">{batch.subject}</td>
-                        <td className="px-3 py-3 whitespace-nowrap text-gray-600">
-                          {formatMailStamp(batch.date)}
-                        </td>
-                        <td className="px-3 py-3 text-gray-700">{batch.status}</td>
-                        <td className="px-3 py-3 text-right">
-                          <button
-                            type="button"
-                            className="inline-flex size-6 items-center justify-center rounded-full border border-gray-400 text-[11px] font-medium text-gray-500 hover:bg-gray-50 hover:text-gray-700"
-                            aria-label={`Individual mail history for ${batch.mailType}`}
-                            onClick={() => {
-                              setRecipientStatus(HISTORY_STATUS_OPTIONS[0])
-                              setSelectedBatch(batch)
-                            }}
-                          >
-                            i
-                          </button>
-                        </td>
-                      </tr>
+                    {visibleScheduledRules.map((rule) => (
+                        <tr key={rule.id} className="border-b border-gray-100">
+                          <td className="px-3 py-3">
+                            <WuCheckbox
+                              checked={selectedScheduleIds.has(rule.id)}
+                              onChange={(checked) => toggleScheduleRow(rule.id, Boolean(checked))}
+                            />
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              type="button"
+                              className="text-left font-medium text-blue-600 hover:underline"
+                              onClick={() => setViewRule(rule)}
+                            >
+                              {formatDeliveryScheduleLabel(rule, deployment.dueDate)}
+                            </button>
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap text-gray-800">
+                            {scheduledRuleTypeLabel(rule)}
+                          </td>
+                          <td className="px-3 py-3 text-gray-800">{rule.subject}</td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap items-center justify-end gap-3">
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-blue-800"
+                                onClick={() => requestSendNow(rule)}
+                              >
+                                <span className="wm-send text-base" aria-hidden />
+                                Send now
+                              </button>
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-red-600"
+                                onClick={() => setRuleToDelete(rule)}
+                              >
+                                <span className="wm-delete text-base" aria-hidden />
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
                     ))}
                   </tbody>
                 </table>
@@ -1901,7 +2044,135 @@ export function DeploymentDetail({ deployment, onBack, onUpdate }: DeploymentDet
         subjectCount={subjects.length}
         evaluatorCount={evaluators.length}
         variant="when"
+        allowRecurring={scheduleAllowsRecurring}
         onSave={saveReminderRule}
+      />
+
+      <ConfirmModal
+        open={sendConfirmOpen}
+        onOpenChange={setSendConfirmOpen}
+        title="Send mail now?"
+        description={`Send "${emailSubject.trim() || 'this message'}" to ${toPool.length} ${toIsSubjects ? 'subject' : 'evaluator'}${toPool.length === 1 ? '' : 's'} (${inviteType.label})? This cannot be undone.`}
+        confirmLabel="Send"
+        onConfirm={sendEmail}
+      />
+
+      <WuModal
+        open={viewRule != null}
+        onOpenChange={(open) => {
+          if (!open) setViewRule(null)
+        }}
+        variant="action"
+        size="lg"
+        maxHeight="90vh"
+        {...preventModalDismiss}
+      >
+        <WuModalHeader>Scheduled mail</WuModalHeader>
+        <WuModalContent>
+          {viewRule ? (
+            <div className="space-y-4">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-gray-500">Recipients</dt>
+                  <dd className="mt-0.5 font-medium text-gray-900">
+                    {viewRule.audience === 'evaluator' ? evaluators.length : subjects.length}{' '}
+                    {viewRule.audience === 'evaluator' ? 'evaluators' : 'subjects'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-gray-500">Survey</dt>
+                  <dd className="mt-0.5 font-medium text-gray-900">{surveyName}</dd>
+                </div>
+                <div>
+                  <dt className="text-gray-500">From</dt>
+                  <dd className="mt-0.5 font-medium text-gray-900">{viewRule.from}</dd>
+                </div>
+                <div>
+                  <dt className="text-gray-500">Schedule</dt>
+                  <dd className="mt-0.5 font-medium text-gray-900">
+                    {summarizeReminderRule(viewRule, deployment.dueDate)}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-gray-500">Subject</dt>
+                  <dd className="mt-0.5 font-medium text-gray-900">{viewRule.subject}</dd>
+                </div>
+              </dl>
+              <div>
+                <p className="mb-2 text-sm text-gray-500">Email</p>
+                <div
+                  className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-sm leading-6 text-gray-800 [&_p]:m-0"
+                  dangerouslySetInnerHTML={{ __html: toEditorHtml(viewRule.body) }}
+                />
+              </div>
+            </div>
+          ) : null}
+        </WuModalContent>
+        <WuModalFooter>
+          <WuButton variant="secondary" onClick={() => setViewRule(null)}>
+            Close
+          </WuButton>
+        </WuModalFooter>
+      </WuModal>
+
+      <WuModal
+        open={sendNowRule != null}
+        onOpenChange={(open) => {
+          if (!open) setSendNowRule(null)
+        }}
+        variant="action"
+        size="md"
+        {...preventModalDismiss}
+      >
+        <WuModalHeader>Send scheduled mail now?</WuModalHeader>
+        <WuModalContent>
+          <p className="text-sm text-gray-600">
+            {sendNowRule
+              ? `Send "${sendNowRule.subject}" now to all ${sendNowRule.audience === 'evaluator' ? 'evaluators' : 'subjects'}? Choose whether to keep this recurring schedule.`
+              : ''}
+          </p>
+        </WuModalContent>
+        <WuModalFooter>
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
+            <WuButton variant="secondary" onClick={() => setSendNowRule(null)}>
+              Cancel
+            </WuButton>
+            <WuButton
+              variant="secondary"
+              onClick={() => {
+                if (sendNowRule) sendScheduledNow(sendNowRule, false)
+              }}
+            >
+              Send now & keep schedule
+            </WuButton>
+            <WuButton
+              variant="primary"
+              onClick={() => {
+                if (sendNowRule) sendScheduledNow(sendNowRule, true)
+              }}
+            >
+              Send now & dismiss
+            </WuButton>
+          </div>
+        </WuModalFooter>
+      </WuModal>
+
+      <ConfirmModal
+        open={ruleToDelete != null}
+        onOpenChange={(open) => {
+          if (!open) setRuleToDelete(null)
+        }}
+        title="Delete scheduled mail"
+        description={
+          ruleToDelete
+            ? `Delete "${ruleToDelete.subject}"? It will no longer send on the scheduled time.`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="critical"
+        onConfirm={() => {
+          if (ruleToDelete) deleteReminderRule(ruleToDelete)
+        }}
       />
 
       <ConfirmModal

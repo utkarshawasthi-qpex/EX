@@ -70,6 +70,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     )
   }
 
+  // EX Agent is portal-only (analytics). Not on survey editors, 360, roster, etc.
+  const showExAgent = isAnalyticsPortal || employeeMode
+
   if (isLifecycleSurveyEditor || is360SurveyEditor) {
     return (
       <>
@@ -78,7 +81,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ExAppHeader />
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
         </div>
-        <ExAgent />
       </>
     )
   }
@@ -88,7 +90,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <>
         <WuToast />
         <AnalyticsPortalShell>{children}</AnalyticsPortalShell>
-        <ExAgent />
+        {showExAgent ? <ExAgent /> : null}
       </>
     )
   }
@@ -103,7 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </ChromeShell>
       )}
-      <ExAgent />
+      {showExAgent ? <ExAgent /> : null}
     </>
   )
 }

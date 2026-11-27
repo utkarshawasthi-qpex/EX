@@ -12,6 +12,7 @@ import {
   type ToolName,
 } from '@/data/mock/exAgent'
 import { logAudit } from '@/lib/agent/audit'
+import { getSkipDestructiveConfirm } from '@/lib/agent/confirmPrefs'
 import {
   dashboardNameTaken,
   deploymentById,
@@ -288,10 +289,11 @@ export function describePreview(preview: PreviewPayload): string {
   }
 }
 
-function previewTurn(preview: PreviewPayload, tool: ToolName, args: Record<string, unknown>): AgentTurn {
+function previewTurn(preview: PreviewPayload, tool: ToolName, _args: Record<string, unknown>): AgentTurn {
   return {
     thinking: thinkingFor(tool),
-    blocks: [text(describePreview(preview)), { kind: 'tools', calls: [trace(tool, args, null)] }, previewBlock(preview)],
+    // Preview only — no pending tool trace (that looked like an error before Create).
+    blocks: [text(describePreview(preview)), previewBlock(preview)],
   }
 }
 
@@ -507,14 +509,13 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
     const widgetCount = tabs.reduce((sum, tab) => sum + (widgets[tab.id]?.length ?? 0), 0)
     const confirm: ConfirmPayload = { kind: 'delete_dashboard', dashboardId: dashboard.id, dashboardName: dashboard.name, widgetCount, shareCount: getShares(dashboard.id).length }
     mem.lastDashboardId = dashboard.id
+    if (getSkipDestructiveConfirm()) {
+      return resolveConfirm(confirm, true, ctx, mem)
+    }
     return {
       turn: {
         thinking: thinkingFor('delete_dashboard'),
-        blocks: [
-          text('This one needs your confirmation first.'),
-          { kind: 'tools', calls: [trace('delete_dashboard', { dashboard_id: dashboard.id }, null)] },
-          { kind: 'confirm', confirm, status: 'pending' },
-        ],
+        blocks: [{ kind: 'confirm', confirm, status: 'pending' }],
       },
       memory: mem,
     }
@@ -539,14 +540,20 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
       }
     }
     mem = { ...mem, lastDashboardId: dashboard.id, lastWidgetId: widget.id }
+    const confirm: ConfirmPayload = {
+      kind: 'remove_widget',
+      dashboardId: dashboard.id,
+      widgetId: widget.id,
+      widgetTitle: widget.title,
+      dashboardName: dashboard.name,
+    }
+    if (getSkipDestructiveConfirm()) {
+      return resolveConfirm(confirm, true, ctx, mem)
+    }
     return {
       turn: {
         thinking: thinkingFor('remove_widget'),
-        blocks: [
-          text('Please confirm before I remove it.'),
-          { kind: 'tools', calls: [trace('remove_widget', { dashboard_id: dashboard.id, widget_id: widget.id }, null)] },
-          { kind: 'confirm', confirm: { kind: 'remove_widget', dashboardId: dashboard.id, widgetId: widget.id, widgetTitle: widget.title, dashboardName: dashboard.name }, status: 'pending' },
-        ],
+        blocks: [{ kind: 'confirm', confirm, status: 'pending' }],
       },
       memory: mem,
     }

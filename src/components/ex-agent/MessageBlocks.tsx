@@ -15,7 +15,7 @@ export type BlockHandlers = {
   onAction: (action: ActionButton) => void
   onPreviewCreate: (blockIndex: number, preview: PreviewPayload) => void
   onPreviewCancel: (blockIndex: number) => void
-  onConfirm: (blockIndex: number, confirm: ConfirmPayload, accepted: boolean) => void
+  onConfirm: (blockIndex: number, confirm: ConfirmPayload, accepted: boolean, dontAskAgain?: boolean) => void
   onSessionFeedback: (blockIndex: number, patch: { rating?: 'up' | 'down'; flagged?: boolean }) => void
   onNewSession: () => void
 }
@@ -30,15 +30,19 @@ const CATEGORY_STYLE: Record<string, string> = {
 
 function ToolTraces({ calls }: { calls: ToolCallTrace[] }) {
   const [open, setOpen] = useState(false)
-  const failed = calls.some((call) => call.status !== 'success')
+  // Pending traces mean "waiting on you" (preview/confirm) — don't show them as errors.
+  const visible = calls.filter((call) => call.status !== 'pending')
+  if (visible.length === 0) return null
+
+  const failed = visible.some((call) => call.status !== 'success')
   const label =
-    calls.length === 1
+    visible.length === 1
       ? failed
-        ? `Couldn't complete ${calls[0].name.replace(/_/g, ' ')}`
-        : `Used ${calls[0].name.replace(/_/g, ' ')}`
+        ? `Couldn't complete ${visible[0].name.replace(/_/g, ' ')}`
+        : `Used ${visible[0].name.replace(/_/g, ' ')}`
       : failed
-        ? `${calls.length} actions — one failed`
-        : `Used ${calls.length} actions`
+        ? `${visible.length} actions — one failed`
+        : `Used ${visible.length} actions`
   return (
     <div className="rounded-lg border border-gray-100 bg-gray-50/80 text-xs">
       <button type="button" className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-gray-500 hover:text-gray-800" onClick={() => setOpen((current) => !current)}>
@@ -48,7 +52,7 @@ function ToolTraces({ calls }: { calls: ToolCallTrace[] }) {
       </button>
       {open ? (
         <div className="flex flex-col gap-2 border-t border-gray-100 px-2.5 py-2">
-          {calls.map((call) => (
+          {visible.map((call) => (
             <div key={call.id} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-gray-800">{call.name.replace(/_/g, ' ')}</span>
@@ -66,46 +70,56 @@ function ToolTraces({ calls }: { calls: ToolCallTrace[] }) {
   )
 }
 
-function ConfirmCard({ confirm, status, disabled, onAnswer }: { confirm: ConfirmPayload; status: 'pending' | 'confirmed' | 'cancelled'; disabled: boolean; onAnswer: (accepted: boolean) => void }) {
+function ConfirmCard({
+  confirm,
+  status,
+  disabled,
+  onAnswer,
+}: {
+  confirm: ConfirmPayload
+  status: 'pending' | 'confirmed' | 'cancelled'
+  disabled: boolean
+  onAnswer: (accepted: boolean, dontAskAgain?: boolean) => void
+}) {
+  const [dontAskAgain, setDontAskAgain] = useState(false)
   const isDashboard = confirm.kind === 'delete_dashboard'
+  const title = isDashboard
+    ? `Delete “${confirm.dashboardName}”?`
+    : `Remove “${confirm.widgetTitle}” from ${confirm.dashboardName}?`
+  const detail = isDashboard
+    ? `${confirm.widgetCount} widget${confirm.widgetCount === 1 ? '' : 's'}${confirm.shareCount > 0 ? ` · shared with ${confirm.shareCount} group${confirm.shareCount === 1 ? '' : 's'}` : ''}. This can't be undone.`
+    : "The widget and its configuration will be removed. This can't be undone."
+
   return (
-    <div className={cn('overflow-hidden rounded-xl border bg-white', status === 'pending' ? 'border-red-200' : 'border-gray-200 opacity-80')}>
-      <div className="flex items-start gap-2.5 px-3.5 py-3">
-        <span className="wm-warning mt-0.5 text-lg text-red-500" aria-hidden />
-        <div className="min-w-0 text-sm text-gray-800">
-          <p className="font-semibold text-gray-900">
-            {isDashboard ? `Delete “${confirm.dashboardName}”?` : `Remove “${confirm.widgetTitle}” from ${confirm.dashboardName}?`}
-          </p>
-          <ul className="mt-1 list-disc pl-4 text-xs text-gray-600">
-            {isDashboard ? (
-              <>
-                <li>
-                  {confirm.widgetCount} widget{confirm.widgetCount === 1 ? '' : 's'} will be deleted
-                </li>
-                <li>{confirm.shareCount > 0 ? `${confirm.shareCount} group${confirm.shareCount === 1 ? '' : 's'} will lose access` : 'No one else has access'}</li>
-                <li>Scheduled exports for this dashboard will stop</li>
-              </>
-            ) : (
-              <>
-                <li>The widget and its configuration will be removed</li>
-                <li>Anyone viewing this dashboard will no longer see it</li>
-              </>
-            )}
-            <li>This can&apos;t be undone</li>
-          </ul>
-        </div>
+    <div className={cn('overflow-hidden rounded-xl border bg-white', status === 'pending' ? 'border-gray-200' : 'border-gray-200 opacity-80')}>
+      <div className="px-3.5 py-3">
+        <p className="text-sm font-semibold text-gray-900">{title}</p>
+        <p className="mt-1 text-xs leading-relaxed text-gray-500">{detail}</p>
       </div>
       {status === 'pending' ? (
-        <div className="flex justify-end gap-2 border-t border-gray-100 px-3 py-2">
-          <WuButton variant="secondary" size="sm" disabled={disabled} onClick={() => onAnswer(false)}>
-            Cancel
-          </WuButton>
-          <WuButton size="sm" color="error" disabled={disabled} onClick={() => onAnswer(true)}>
-            {isDashboard ? 'Yes, delete' : 'Yes, remove'}
-          </WuButton>
+        <div className="flex flex-col gap-2 border-t border-gray-100 px-3.5 py-2.5">
+          <label className="flex items-center gap-2 text-xs text-gray-500">
+            <input
+              type="checkbox"
+              checked={dontAskAgain}
+              onChange={(event) => setDontAskAgain(event.target.checked)}
+              className="rounded border-gray-300"
+            />
+            Don&apos;t ask again for deletes
+          </label>
+          <div className="flex justify-end gap-2">
+            <WuButton variant="secondary" size="sm" disabled={disabled} onClick={() => onAnswer(false)}>
+              Cancel
+            </WuButton>
+            <WuButton size="sm" disabled={disabled} onClick={() => onAnswer(true, dontAskAgain)}>
+              {isDashboard ? 'Delete' : 'Remove'}
+            </WuButton>
+          </div>
         </div>
       ) : (
-        <div className="border-t border-gray-100 px-3 py-1.5 text-xs text-gray-500">{status === 'confirmed' ? 'Confirmed' : 'Cancelled'}</div>
+        <div className="border-t border-gray-100 px-3.5 py-1.5 text-xs text-gray-500">
+          {status === 'confirmed' ? 'Done' : 'Cancelled'}
+        </div>
       )}
     </div>
   )
@@ -153,39 +167,65 @@ function StepList({ title, steps }: { title: string; steps: ChainStep[] }) {
 
 function Approaches({ approaches, disabled, onSend }: { approaches: CoachApproachCard[]; disabled: boolean; onSend: (text: string) => void }) {
   const [selected, setSelected] = useState<number[]>([])
+  const [expanded, setExpanded] = useState<number | null>(null)
   return (
     <div className="flex flex-col gap-2">
-      {approaches.map((approach) => {
-        const active = selected.includes(approach.index)
-        return (
-          <button
-            key={approach.id}
-            type="button"
-            disabled={disabled}
-            onClick={() => setSelected((current) => (current.includes(approach.index) ? current.filter((item) => item !== approach.index) : [...current, approach.index].slice(-2)))}
-            className={cn(
-              'rounded-lg border bg-white px-3 py-2 text-left transition-colors',
-              active ? 'border-[#1A73E8] ring-1 ring-[#1A73E8]' : 'border-gray-200 hover:border-gray-300',
-            )}
-          >
-            <span className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]', active ? 'bg-[#1A73E8] text-white' : 'bg-gray-100 text-gray-600')}>{approach.index}</span>
-              {approach.title}
-            </span>
-            <span className="mt-1 block text-xs text-gray-600">{approach.summary}</span>
-            <span className="mt-1 block text-xs text-amber-700">
-              <span className="font-medium">Trade-off:</span> {approach.tradeoff}
-            </span>
-          </button>
-        )
-      })}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {approaches.map((approach) => {
+          const active = selected.includes(approach.index)
+          const open = expanded === approach.index
+          return (
+            <button
+              key={approach.id}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setSelected((current) =>
+                  current.includes(approach.index)
+                    ? current.filter((item) => item !== approach.index)
+                    : [...current, approach.index].slice(-2),
+                )
+                setExpanded(approach.index)
+              }}
+              className={cn(
+                'rounded-xl border bg-white px-3 py-3 text-left transition-colors',
+                active ? 'border-[#1A73E8] bg-[#F8FAFE]' : 'border-gray-200 hover:border-gray-300',
+                open && 'sm:col-span-3',
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold',
+                    active ? 'bg-[#1A73E8] text-white' : 'bg-gray-100 text-gray-600',
+                  )}
+                >
+                  {approach.index}
+                </span>
+                <span className="text-sm font-semibold text-gray-900">{approach.title}</span>
+              </span>
+              {open ? (
+                <span className="mt-2 block text-xs leading-relaxed text-gray-600">{approach.summary}</span>
+              ) : (
+                <span className="mt-1.5 block line-clamp-2 text-[11px] text-gray-500">{approach.tradeoff}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
       <div className="flex justify-end">
         <WuButton
           size="sm"
           disabled={disabled || selected.length === 0}
-          onClick={() => onSend(selected.length === 1 ? `Let's go with option ${selected[0]}` : `Combine options ${[...selected].sort().join(' and ')}`)}
+          onClick={() =>
+            onSend(
+              selected.length === 1
+                ? `Let's go with option ${selected[0]}`
+                : `Combine options ${[...selected].sort().join(' and ')}`,
+            )
+          }
         >
-          {selected.length > 1 ? 'Combine these' : 'Choose this approach'}
+          {selected.length > 1 ? 'Combine these' : 'Choose this'}
         </WuButton>
       </div>
     </div>
@@ -325,7 +365,14 @@ export function MessageBlock({ block, index, streaming, onStreamDone, handlers }
         />
       )
     case 'confirm':
-      return <ConfirmCard confirm={block.confirm} status={block.status} disabled={handlers.disabled} onAnswer={(accepted) => handlers.onConfirm(index, block.confirm, accepted)} />
+      return (
+        <ConfirmCard
+          confirm={block.confirm}
+          status={block.status}
+          disabled={handlers.disabled}
+          onAnswer={(accepted, dontAskAgain) => handlers.onConfirm(index, block.confirm, accepted, dontAskAgain)}
+        />
+      )
     case 'steps':
       return <StepList title={block.title} steps={block.steps} />
     case 'approaches':

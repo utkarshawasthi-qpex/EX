@@ -648,26 +648,26 @@ function recommendationActionTemplate(
       case 1:
         return {
           action: `Meet with your team on ${category.name}, list the top three complaints, and assign one owner for each fix.`,
-          timeframe: '30 days',
-          owner: 'Manager',
+      timeframe: '30 days',
+      owner: 'Manager',
         }
       case 2:
         return {
           action: `Review ${category.name} survey comments with direct reports and set two concrete targets for the next month.`,
-          timeframe: '30 days',
-          owner: 'Manager',
+      timeframe: '30 days',
+      owner: 'Manager',
         }
       case 3:
         return {
           action: `Ask HR for help on ${category.name} blockers your team flagged that you cannot fix alone.`,
-          timeframe: '60 days',
-          owner: 'Manager',
+      timeframe: '60 days',
+      owner: 'Manager',
         }
       case 4:
         return {
           action: `Check ${category.name} scores again after your team finishes the first round of fixes, and share the result.`,
-          timeframe: '90 days',
-          owner: 'Manager',
+      timeframe: '90 days',
+      owner: 'Manager',
         }
     }
   }

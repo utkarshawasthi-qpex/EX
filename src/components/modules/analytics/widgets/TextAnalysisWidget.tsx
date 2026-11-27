@@ -1431,9 +1431,9 @@ export function TextAnalysisWidget({
                         {key === 'all' ? 'All' : TONE[key].label}{' '}
                         {key === 'all' ? dialog.comments.length : sentimentCounts[key]}
                       </WuButton>
-                    ))}
-                  </div>
-                </div>
+        ))}
+        </div>
+      </div>
               ) : null}
               <WuText size="sm" as="p" className="text-gray-500">
                 {responseLabel(visibleComments.length)}

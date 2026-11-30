@@ -26,6 +26,8 @@ import {
   evaluatorTotal,
   getOpenQuestion,
   type Report360Block,
+  type Report360CanvasObjectId,
+  type Report360ChartStyle,
   type Report360Comment,
   type Report360LogoAsset,
   type Report360MasterDesign,
@@ -105,6 +107,7 @@ function HeaderLogo({ logo }: { logo: Report360LogoAsset | null }) {
 /** Table colors all come from Master Design so one setting changes every table. */
 function tableTheme(design: Report360MasterDesign) {
   return {
+    cellClass: 'px-3 py-3',
     table: { borderColor: design.tableBorderColor },
     head: {
       color: design.tableHeadingTextColor,
@@ -325,6 +328,49 @@ function PageTitle({
 
 function ClosingText({ block }: { block: Report360Block }) {
   return <RichText html={block.closingText} className="mt-6 text-sm leading-6 text-gray-500" />
+}
+
+function chartSurfaceClass(style: Report360ChartStyle = 'default') {
+  switch (style) {
+    case 'modern':
+      return 'rounded-2xl border border-slate-200 bg-white shadow-sm'
+    case 'soft':
+      return 'rounded-2xl border border-transparent bg-slate-50'
+    case 'bold':
+      return 'rounded-xl border-2 border-slate-800 bg-white'
+    default:
+      return 'rounded-xl border border-gray-100 bg-slate-50/80'
+  }
+}
+
+function chartFillOpacity(style: Report360ChartStyle = 'default') {
+  switch (style) {
+    case 'soft':
+      return 0.08
+    case 'bold':
+      return 0.28
+    case 'modern':
+      return 0.12
+    default:
+      return 0.16
+  }
+}
+
+function chartStrokeWidth(style: Report360ChartStyle = 'default') {
+  return style === 'bold' ? 3 : style === 'modern' ? 1.5 : 2
+}
+
+/** Layout wrapper kept for page structure; freeform canvas editing was removed. */
+function CanvasSlots({
+  children,
+  className = '',
+}: {
+  block: Report360Block
+  slots: Partial<Record<Report360CanvasObjectId, React.ReactNode>>
+  children: React.ReactNode
+  className?: string
+}) {
+  return <div className={className}>{children}</div>
 }
 
 function NoDataNotice({ reason }: { reason: string }) {
@@ -573,31 +619,85 @@ function BackCoverPage({ block, survey, template }: Omit<PageProps, 'subject'>) 
 /* ---------------------------------------------------------- Static content */
 
 function IntroductionPage({ block, template }: PageProps) {
+  const heading = <h2 className="text-2xl font-semibold text-gray-900">{block.title}</h2>
+  const introduction = (
+    <RichText
+      html={block.introduction || 'This report summarizes multi-rater feedback for development planning.'}
+      className="text-sm leading-6 text-gray-700"
+    />
+  )
+  const body = block.relationshipIcons ? <RelationshipMarks template={template} /> : null
   return (
-    <div>
-      <h2 className="text-2xl font-semibold text-gray-900">{block.title}</h2>
-      <RichText
-        html={block.introduction || 'This report summarizes multi-rater feedback for development planning.'}
-        className="mt-4 text-sm leading-6 text-gray-700"
-      />
-      {block.relationshipIcons ? (
-        <div className="mt-6">
-          <RelationshipMarks template={template} />
-        </div>
-      ) : null}
-    </div>
+    <CanvasSlots block={block} slots={{ heading, introduction, body, closing: null }}>
+      {heading}
+      <div className="mt-4">{introduction}</div>
+      {body ? <div className="mt-6">{body}</div> : null}
+    </CanvasSlots>
   )
 }
 
 function CustomContentPage({ block, template }: PageProps) {
+  const heading = (
+    <h2 className="text-2xl font-semibold" style={{ color: template.masterDesign.themeColor }}>
+      {block.title}
+    </h2>
+  )
+  const introduction = (
+    <RichText
+      html={block.introduction || block.customBody}
+      className="text-sm leading-6 text-gray-600"
+    />
+  )
+  const body = block.customBody ? (
+    <RichText html={block.customBody} className="text-sm leading-6 text-gray-700" />
+  ) : null
+  const closing = <ClosingText block={block} />
   return (
-    <div>
+    <CanvasSlots block={block} slots={{ heading, introduction, body, closing }}>
       <PageTitle
         block={{ ...block, introduction: block.introduction || block.customBody }}
         design={template.masterDesign}
       />
-      <ClosingText block={block} />
-    </div>
+      {closing}
+    </CanvasSlots>
+  )
+}
+
+/** Shared flow for standard heading / intro / main / closing pages. */
+function StandardLaidOutPage({
+  block,
+  template,
+  main,
+  mainSlot = 'table',
+}: {
+  block: Report360Block
+  template: Report360Template
+  main: React.ReactNode
+  mainSlot?: 'table' | 'body' | 'chart'
+}) {
+  const heading = (
+    <h2 className="text-2xl font-semibold" style={{ color: template.masterDesign.themeColor }}>
+      {block.title}
+    </h2>
+  )
+  const introduction = (
+    <RichText html={block.introduction} className="text-sm leading-6 text-gray-600" />
+  )
+  const closing = <ClosingText block={block} />
+  return (
+    <CanvasSlots
+      block={block}
+      slots={{
+        heading,
+        introduction,
+        [mainSlot]: main,
+        closing,
+      }}
+    >
+      <PageTitle block={block} design={template.masterDesign} />
+      <div className="mt-6">{main}</div>
+      {closing}
+    </CanvasSlots>
   )
 }
 
@@ -645,85 +745,112 @@ function ExecutiveSummaryPage({ block, subject, template }: PageProps) {
   const growth = [...ranked].reverse().filter((item) => !strengthIds.has(item.behavior.id)).slice(0, 3)
   const rows = participationRows(subject)
 
-  return (
-    <div className="-mx-10 -my-8 bg-[#f4f6f8] px-6 py-6">
-      <h2 className="text-lg font-semibold text-gray-900">
-        {block.title} — {subject.name}
-      </h2>
-      <RichText html={block.introduction} className="mt-2 text-sm leading-6 text-gray-600" />
-
-      <section className="mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 className="text-sm font-semibold text-gray-900">Participation summary</h3>
-          <table className="mt-3 w-full text-left text-sm">
-            <thead>
-              <tr className="text-[11px] tracking-wide text-gray-400">
-                <th className="pb-2 font-medium">Relationship</th>
-                <th className="pb-2 font-medium">Invited</th>
-                <th className="pb-2 font-medium">Responded</th>
-                <th className="pb-2 text-right font-medium">Completion</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.key} className="border-t border-gray-100">
-                  <td className="py-2.5 text-gray-800">{row.label}</td>
-                  <td className="py-2.5 text-gray-600">{row.invited}</td>
-                  <td className="py-2.5 text-gray-600">{row.responded}</td>
-                  <td className="py-2.5 text-right">
-                    <span
-                      className="rounded-full px-2 py-0.5 text-xs font-semibold"
-                      style={{
-                        color: row.rate >= 100 ? '#16A34A' : row.rate >= 80 ? '#1B87E6' : '#EA580C',
-                        background: row.rate >= 100 ? '#dcfce7' : 'transparent',
-                      }}
-                    >
-                      {row.rate}%
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-      </section>
-
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
-            Top 3 Strengths
-          </h3>
-          <div className="mt-2">
-            {strengths.map((item) => (
-              <ScoreMeter
-                key={item.behavior.id}
-                label={item.behavior.text}
-                score={item.mean}
-                color="#22C55E"
-              />
-            ))}
-          </div>
-        </section>
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <span className="size-2 rounded-full bg-rose-500" aria-hidden />
-            Top 3 Development Areas
-          </h3>
-          <div className="mt-2">
-            {growth.map((item) => (
-              <ScoreMeter
-                key={item.behavior.id}
-                label={item.behavior.text}
-                score={item.mean}
-                color={developmentBarColor(item.mean)}
-              />
-            ))}
-          </div>
-        </section>
+  const heading = (
+    <h2 className="text-lg font-semibold text-gray-900">
+      {block.title} — {subject.name}
+    </h2>
+  )
+  const introduction = (
+    <RichText html={block.introduction} className="text-sm leading-6 text-gray-600" />
+  )
+  const participation = (
+    <section className="h-full rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h3 className="text-sm font-semibold text-gray-900">Participation summary</h3>
+      <table className="mt-3 w-full text-left text-sm">
+        <thead>
+          <tr className="text-[11px] tracking-wide text-gray-400">
+            <th className="pb-2 font-medium">Relationship</th>
+            <th className="pb-2 font-medium">Invited</th>
+            <th className="pb-2 font-medium">Responded</th>
+            <th className="pb-2 text-right font-medium">Completion</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className="border-t border-gray-100">
+              <td className="py-2.5 text-gray-800">{row.label}</td>
+              <td className="py-2.5 text-gray-600">{row.invited}</td>
+              <td className="py-2.5 text-gray-600">{row.responded}</td>
+              <td className="py-2.5 text-right">
+                <span
+                  className="rounded-full px-2 py-0.5 text-xs font-semibold"
+                  style={{
+                    color: row.rate >= 100 ? '#16A34A' : row.rate >= 80 ? '#1B87E6' : '#EA580C',
+                    background: row.rate >= 100 ? '#dcfce7' : 'transparent',
+                  }}
+                >
+                  {row.rate}%
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+  const strengthsPanel = (
+    <section className="h-full rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+        <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
+        Top 3 Strengths
+      </h3>
+      <div className="mt-2">
+        {strengths.map((item) => (
+          <ScoreMeter
+            key={item.behavior.id}
+            label={item.behavior.text}
+            score={item.mean}
+            color="#22C55E"
+          />
+        ))}
       </div>
+    </section>
+  )
+  const developmentPanel = (
+    <section className="h-full rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+        <span className="size-2 rounded-full bg-rose-500" aria-hidden />
+        Top 3 Development Areas
+      </h3>
+      <div className="mt-2">
+        {growth.map((item) => (
+          <ScoreMeter
+            key={item.behavior.id}
+            label={item.behavior.text}
+            score={item.mean}
+            color={developmentBarColor(item.mean)}
+          />
+        ))}
+      </div>
+    </section>
+  )
+  const gap = <ExecutiveGapSection subject={subject} chartStyle={block.chartStyle} />
+  const closing = <ClosingText block={block} />
 
-      <ExecutiveGapSection subject={subject} />
-      <ClosingText block={block} />
-    </div>
+  return (
+    <CanvasSlots
+      block={block}
+      className="-mx-10 -my-8 bg-[#f4f6f8] px-6 py-6"
+      slots={{
+        heading,
+        introduction,
+        participation,
+        strengths: strengthsPanel,
+        development: developmentPanel,
+        gapAnalysis: gap,
+        closing,
+      }}
+    >
+      {heading}
+      <div className="mt-2">{introduction}</div>
+      <div className="mt-4">{participation}</div>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        {strengthsPanel}
+        {developmentPanel}
+      </div>
+      {gap}
+      {closing}
+    </CanvasSlots>
   )
 }
 
@@ -926,54 +1053,63 @@ function TopBehaviorsPage({ block, subject, template }: PageProps) {
     })
     return point
   })
-  return (
-    <div>
-      <PageTitle block={block} design={design} />
-      <ScoreChart
-        data={chartData}
-        series={plan.columns.map((column) => ({ key: column.label, color: column.color }))}
-        layout={block.chartType}
-        height={block.chartType === 'horizontalBar' ? Math.max(280, chartData.length * 52) : 320}
-      />
+  const main = (
+    <>
+      <div className={`p-3 ${chartSurfaceClass(block.chartStyle)}`}>
+        <ScoreChart
+          data={chartData}
+          series={plan.columns.map((column) => ({ key: column.label, color: column.color }))}
+          layout={block.chartType}
+          height={block.chartType === 'horizontalBar' ? Math.max(280, chartData.length * 52) : 320}
+        />
+      </div>
 
       <table className="mt-6 w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
         <thead>
           <tr className="border-b" style={theme.head}>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Behavior</th>
+            <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>Behavior</th>
             {plan.columns.map((column) => (
-              <th key={column.key} className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">
+              <th key={column.key} className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
                 {block.relationshipIcons ? <RelationshipBadge column={column} design={design} /> : null}
                 {column.label}
               </th>
             ))}
-            {block.meanColumn ? <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Mean</th> : null}
+            {block.meanColumn ? (
+              <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>Mean</th>
+            ) : null}
             {block.priorityColumn ? (
-              <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">{block.priorityText || 'Priority'}</th>
+              <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+                {block.priorityText || 'Priority'}
+              </th>
             ) : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
             <tr key={row.id} className="border-b" style={theme.row(rowIndex)}>
-              <td className="px-3 py-3">{row.text}</td>
+              <td className={theme.cellClass}>{row.text}</td>
               {plan.columns.map((column) => (
-                <td key={column.key} className="px-3 py-3 tabular-nums">
+                <td key={column.key} className={`${theme.cellClass} tabular-nums`}>
                   {columnScore(row, column) ?? '—'}
                 </td>
               ))}
               {block.meanColumn ? (
-                <td className="px-3 py-3 font-semibold tabular-nums">{weightedBehaviorMean(row, meanColumns, weights) ?? '—'}</td>
+                <td className={`${theme.cellClass} font-semibold tabular-nums`}>
+                  {weightedBehaviorMean(row, meanColumns, weights) ?? '—'}
+                </td>
               ) : null}
-              {block.priorityColumn ? <td className="px-3 py-3 tabular-nums">{row.importance}%</td> : null}
+              {block.priorityColumn ? (
+                <td className={`${theme.cellClass} tabular-nums`}>{row.importance}%</td>
+              ) : null}
             </tr>
           ))}
         </tbody>
       </table>
 
       <SuppressedNote plan={plan} />
-      <ClosingText block={block} />
-    </div>
+    </>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="table" />
 }
 
 function KeyDevelopmentAreasPage({ block, subject, template }: PageProps) {
@@ -988,31 +1124,28 @@ function KeyDevelopmentAreasPage({ block, subject, template }: PageProps) {
     : ranked
   const pool = scoped.length > 0 ? scoped : ranked
   const areas = [...pool].reverse().slice(0, block.itemCount || 5)
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <div className="mt-6 space-y-3">
-        {areas.map((item, index) => (
-          <div key={item.behavior.id} className="rounded border border-gray-100 px-4 py-3">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold tracking-wide text-orange-600">
-                  Priority {index + 1}
-                </p>
-                <p className="mt-1 text-sm text-gray-800">{item.behavior.text}</p>
-                <p className="mt-1 text-xs text-gray-500">{item.behavior.competency}</p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="text-lg font-semibold text-gray-900">{item.mean}</p>
-                <p className="text-xs text-gray-500">{ratingToPercent(item.mean)}%</p>
-              </div>
+  const main = (
+    <div className="space-y-3">
+      {areas.map((item, index) => (
+        <div key={item.behavior.id} className="rounded border border-gray-100 px-4 py-3">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-orange-600">
+                Priority {index + 1}
+              </p>
+              <p className="mt-1 text-sm text-gray-800">{item.behavior.text}</p>
+              <p className="mt-1 text-xs text-gray-500">{item.behavior.competency}</p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-lg font-semibold text-gray-900">{item.mean}</p>
+              <p className="text-xs text-gray-500">{ratingToPercent(item.mean)}%</p>
             </div>
           </div>
-        ))}
-      </div>
-      <ClosingText block={block} />
+        </div>
+      ))}
     </div>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="table" />
 }
 
 function StrengthGrowthPage({ block, subject, template }: PageProps) {
@@ -1023,36 +1156,33 @@ function StrengthGrowthPage({ block, subject, template }: PageProps) {
   const count = block.itemCount || 5
   const strengths = pool.slice(0, count)
   const growth = [...pool].reverse().slice(0, count)
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <div className="mt-6 grid gap-4 md:grid-cols-2">
-        <div className="rounded border border-green-100 bg-green-50/50 p-4">
-          <h3 className="text-sm font-semibold text-green-800">Strength indicators</h3>
-          <ol className="mt-3 space-y-2 text-sm text-gray-700">
-            {strengths.map((item) => (
-              <li key={item.behavior.id} className="flex items-start justify-between gap-3">
-                <span>{item.behavior.text}</span>
-                <span className="shrink-0 font-medium">{item.mean}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="rounded border border-orange-100 bg-orange-50/50 p-4">
-          <h3 className="text-sm font-semibold text-orange-800">Growth indicators</h3>
-          <ol className="mt-3 space-y-2 text-sm text-gray-700">
-            {growth.map((item) => (
-              <li key={item.behavior.id} className="flex items-start justify-between gap-3">
-                <span>{item.behavior.text}</span>
-                <span className="shrink-0 font-medium">{item.mean}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
+  const main = (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="rounded border border-green-100 bg-green-50/50 p-4">
+        <h3 className="text-sm font-semibold text-green-800">Strength indicators</h3>
+        <ol className="mt-3 space-y-2 text-sm text-gray-700">
+          {strengths.map((item) => (
+            <li key={item.behavior.id} className="flex items-start justify-between gap-3">
+              <span>{item.behavior.text}</span>
+              <span className="shrink-0 font-medium">{item.mean}</span>
+            </li>
+          ))}
+        </ol>
       </div>
-      <ClosingText block={block} />
+      <div className="rounded border border-orange-100 bg-orange-50/50 p-4">
+        <h3 className="text-sm font-semibold text-orange-800">Growth indicators</h3>
+        <ol className="mt-3 space-y-2 text-sm text-gray-700">
+          {growth.map((item) => (
+            <li key={item.behavior.id} className="flex items-start justify-between gap-3">
+              <span>{item.behavior.text}</span>
+              <span className="shrink-0 font-medium">{item.mean}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="table" />
 }
 
 function CompetencyPriorityIndexPage({ block, subject, template }: PageProps) {
@@ -1072,49 +1202,56 @@ function CompetencyPriorityIndexPage({ block, subject, template }: PageProps) {
     }))
     .sort((a, b) => b.index - a.index)
 
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <p className="mt-2 text-sm text-gray-600">
+  const main = (
+    <>
+      <p className="text-sm text-gray-600">
         Competencies ranked by how much they matter to raters relative to how strongly they are
         rated. A high index means high importance and a lower score.
       </p>
-      <table className="mt-6 w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
-        <thead>
-          <tr className="border-b" style={tableTheme(template.masterDesign).head}>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Competency</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Score</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Importance</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">{block.priorityText || 'Priority index'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {scores.map((item, index) => (
-            <tr key={item.competencyId} className="border-b" style={tableTheme(template.masterDesign).row(index)}>
-              <td className="px-3 py-3 tabular-nums">{item.competency}</td>
-              <td className="px-3 py-3 tabular-nums">{item.mean}</td>
-              <td className="px-3 py-3 tabular-nums">{item.importance}%</td>
-              <td className="px-3 py-3 tabular-nums">
-                <div className="flex items-center gap-2">
-                  <div className="h-2 w-28 overflow-hidden rounded-full bg-gray-100">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.min(100, item.index)}%`,
-                        background: template.masterDesign.themeColor,
-                      }}
-                    />
-                  </div>
-                  <span className="tabular-nums text-gray-600">{item.index}</span>
-                </div>
-              </td>
+      <div className={`mt-4 p-2 ${chartSurfaceClass(block.chartStyle)}`}>
+        <table className="w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
+          <thead>
+            <tr className="border-b" style={tableTheme(template.masterDesign).head}>
+              <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Competency</th>
+              <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Score</th>
+              <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Importance</th>
+              <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">
+                {block.priorityText || 'Priority index'}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <ClosingText block={block} />
-    </div>
+          </thead>
+          <tbody>
+            {scores.map((item, index) => (
+              <tr
+                key={item.competencyId}
+                className="border-b"
+                style={tableTheme(template.masterDesign).row(index)}
+              >
+                <td className="px-3 py-3 tabular-nums">{item.competency}</td>
+                <td className="px-3 py-3 tabular-nums">{item.mean}</td>
+                <td className="px-3 py-3 tabular-nums">{item.importance}%</td>
+                <td className="px-3 py-3 tabular-nums">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-28 overflow-hidden rounded-full bg-gray-100">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.min(100, item.index)}%`,
+                          background: template.masterDesign.themeColor,
+                        }}
+                      />
+                    </div>
+                    <span className="tabular-nums text-gray-600">{item.index}</span>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="chart" />
 }
 
 function SpiderChartPage({ block, subject, survey, template }: PageProps) {
@@ -1126,6 +1263,7 @@ function SpiderChartPage({ block, subject, survey, template }: PageProps) {
   const scores = competencyScores(subject, template, block)
   const competencyIds = block.spiderCompetencyIds
   const selectedQuestions = new Set(block.spiderQuestionIds)
+  const style = block.chartStyle ?? 'default'
 
   const data = competencyIds.map((id) => {
     const rows = subject.behaviors.filter((item) => {
@@ -1147,61 +1285,89 @@ function SpiderChartPage({ block, subject, survey, template }: PageProps) {
     return point
   })
 
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
+  const heading = (
+    <h2 className="text-2xl font-semibold" style={{ color: template.masterDesign.themeColor }}>
+      {block.title}
+    </h2>
+  )
+  const introduction = (
+    <RichText html={block.introduction} className="text-sm leading-6 text-gray-600" />
+  )
+  const chart = (
+    <>
       {block.spiderCompetencyIds.length < 3 ? (
-        <p className="mt-6 rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-500">
+        <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-500">
           Select at least 3 data sources.
         </p>
       ) : relationships.length === 0 ? (
-        <p className="mt-6 rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-500">
+        <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-3 text-sm text-gray-500">
           Select relationships to include on this chart.
         </p>
-      ) : null}
-      {block.spiderCompetencyIds.length >= 3 && relationships.length > 0 ? (
-      <div className="mt-6 h-96 w-full rounded-xl border border-gray-100 bg-slate-50/80 px-2 py-3">
-        <ResponsiveContainer width="100%" height="100%">
-          <RadarChart data={data} outerRadius="72%">
-            <PolarGrid stroke="#e2e8f0" />
-            <PolarAngleAxis dataKey="competency" tick={{ fill: '#475569', fontSize: 12 }} />
-            <PolarRadiusAxis domain={[0, 5]} tick={{ fill: '#94a3b8', fontSize: 10 }} axisLine={false} tickCount={6} />
-            {relationships.map((relationship) => {
-              const color =
-                template.masterDesign.relationshipIcons[relationship]?.color ??
-                REPORT360_RELATIONSHIP_COLORS[relationship]
-              return (
-              <Radar
-                key={relationship}
-                name={REPORT360_RELATIONSHIP_LABELS[relationship]}
-                dataKey={REPORT360_RELATIONSHIP_LABELS[relationship]}
-                stroke={color}
-                fill={color}
-                fillOpacity={0.16}
-                strokeWidth={2}
-                dot={{ r: 3, fill: color, strokeWidth: 0 }}
-                strokeDasharray={
-                  block.lineStyles[relationship] === 'dashed'
-                    ? '6 4'
-                    : block.lineStyles[relationship] === 'dotted'
-                      ? '2 4'
-                      : undefined
-                }
+      ) : (
+        <div className={`h-full min-h-72 w-full px-2 py-3 ${chartSurfaceClass(style)}`}>
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart data={data} outerRadius={style === 'bold' ? '68%' : '72%'}>
+              <PolarGrid stroke={style === 'soft' ? '#f1f5f9' : '#e2e8f0'} />
+              <PolarAngleAxis dataKey="competency" tick={{ fill: '#475569', fontSize: 12 }} />
+              <PolarRadiusAxis
+                domain={[0, 5]}
+                tick={{ fill: '#94a3b8', fontSize: 10 }}
+                axisLine={false}
+                tickCount={6}
               />
-              )
-            })}
-            <Legend content={<DotLegend />} />
-          </RadarChart>
-        </ResponsiveContainer>
-      </div>
-      ) : null}
+              {relationships.map((relationship) => {
+                const color =
+                  template.masterDesign.relationshipIcons[relationship]?.color ??
+                  REPORT360_RELATIONSHIP_COLORS[relationship]
+                return (
+                  <Radar
+                    key={relationship}
+                    name={REPORT360_RELATIONSHIP_LABELS[relationship]}
+                    dataKey={REPORT360_RELATIONSHIP_LABELS[relationship]}
+                    stroke={color}
+                    fill={color}
+                    fillOpacity={chartFillOpacity(style)}
+                    strokeWidth={chartStrokeWidth(style)}
+                    dot={{ r: style === 'modern' ? 2 : 3, fill: color, strokeWidth: 0 }}
+                    strokeDasharray={
+                      block.lineStyles[relationship] === 'dashed'
+                        ? '6 4'
+                        : block.lineStyles[relationship] === 'dotted'
+                          ? '2 4'
+                          : undefined
+                    }
+                  />
+                )
+              })}
+              <Legend content={<DotLegend />} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
       <SuppressedNote plan={plan} />
-      <ClosingText block={block} />
-    </div>
+    </>
+  )
+  const closing = <ClosingText block={block} />
+
+  return (
+    <CanvasSlots
+      block={block}
+      slots={{ heading, introduction, chart, closing }}
+    >
+      <PageTitle block={block} design={template.masterDesign} />
+      <div className="mt-6">{chart}</div>
+      {closing}
+    </CanvasSlots>
   )
 }
 
-function ExecutiveGapSection({ subject }: { subject: Report360Subject }) {
+function ExecutiveGapSection({
+  subject,
+  chartStyle = 'default',
+}: {
+  subject: Report360Subject
+  chartStyle?: Report360ChartStyle
+}) {
   const data = subject.gaps.map((gap) => ({
     name: gap.competency,
     gap: gap.gap,
@@ -1217,7 +1383,7 @@ function ExecutiveGapSection({ subject }: { subject: Report360Subject }) {
     .slice(0, 2)
 
   return (
-    <section className="mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+    <section className={`h-full p-5 shadow-sm ${chartSurfaceClass(chartStyle)}`}>
       <h3 className="text-sm font-semibold text-gray-900">Gap analysis</h3>
       <p className="mt-1 text-xs text-gray-500">How other raters compare with the self-rating.</p>
       {data.length === 0 ? (
@@ -1227,11 +1393,15 @@ function ExecutiveGapSection({ subject }: { subject: Report360Subject }) {
           <div className="mt-3 h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }} barCategoryGap="22%">
-                <CartesianGrid stroke="#e8eef5" horizontal={false} />
+                <CartesianGrid stroke={chartStyle === 'soft' ? '#f8fafc' : '#e8eef5'} horizontal={false} />
                 <XAxis type="number" domain={[-2, 2]} axisLine={false} tickLine={false} tick={CHART_TICK} />
                 <YAxis type="category" dataKey="name" width={96} axisLine={false} tickLine={false} tick={CHART_TICK} />
                 <ReferenceLine x={0} stroke="#cbd5e1" />
-                <Bar dataKey="gap" radius={[4, 4, 4, 4]} maxBarSize={12}>
+                <Bar
+                  dataKey="gap"
+                  radius={[4, 4, 4, 4]}
+                  maxBarSize={chartStyle === 'bold' ? 16 : 12}
+                >
                   {data.map((entry) => (
                     <Cell key={entry.name} fill={entry.fill} />
                   ))}
@@ -1521,23 +1691,33 @@ function ResponseSummaryPage({ block, subject, template }: PageProps) {
   })).filter((row) => !block.excludeZeroResponses || row.responses > 0)
   const totalSent = rows.reduce((sum, row) => sum + row.sent, 0)
 
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <table className="mt-6 w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
+  const theme = tableTheme(template.masterDesign)
+  const main = (
+    <>
+      <table className="w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
         <thead>
-          <tr className="border-b" style={tableTheme(template.masterDesign).head}>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Relationship</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Responses</th>
-            {block.showTotalSent ? <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Total sent</th> : null}
+          <tr className="border-b" style={theme.head}>
+            <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+              Relationship
+            </th>
+            <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+              Responses
+            </th>
+            {block.showTotalSent ? (
+              <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+                Total sent
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.key} className="border-b" style={tableTheme(template.masterDesign).row(index)}>
-              <td className="px-3 py-3 tabular-nums">{row.label}</td>
-              <td className="px-3 py-3 tabular-nums">{row.responses}</td>
-              {block.showTotalSent ? <td className="px-3 py-3 tabular-nums">{row.sent}</td> : null}
+            <tr key={row.key} className="border-b" style={theme.row(index)}>
+              <td className={`${theme.cellClass} tabular-nums`}>{row.label}</td>
+              <td className={`${theme.cellClass} tabular-nums`}>{row.responses}</td>
+              {block.showTotalSent ? (
+                <td className={`${theme.cellClass} tabular-nums`}>{row.sent}</td>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -1547,36 +1727,42 @@ function ResponseSummaryPage({ block, subject, template }: PageProps) {
         {block.showTotalSent ? ` · Total sent: ${totalSent}` : ''}
       </p>
       <SuppressedNote plan={plan} />
-      <ClosingText block={block} />
-    </div>
+    </>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="table" />
 }
 
 function EvaluatorRosterPage({ block, subject, template }: PageProps) {
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <table className="mt-6 w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
-        <thead>
-          <tr className="border-b" style={tableTheme(template.masterDesign).head}>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Name</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Relationship</th>
-            <th className="px-3 py-3 text-left text-[11px] font-semibold tracking-wide">Status</th>
+  const theme = tableTheme(template.masterDesign)
+  const main = (
+    <table className="w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-gray-200 text-left text-[13px]">
+      <thead>
+        <tr className="border-b" style={theme.head}>
+          <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>Name</th>
+          <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+            Relationship
+          </th>
+          <th className={`${theme.cellClass} text-left text-[11px] font-semibold tracking-wide`}>
+            Status
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {subject.nominatedRaters.map((rater, index) => (
+          <tr
+            key={`${rater.name}-${rater.relationship}`}
+            className="border-b"
+            style={theme.row(index)}
+          >
+            <td className={`${theme.cellClass} tabular-nums`}>{rater.name}</td>
+            <td className={`${theme.cellClass} tabular-nums`}>{rater.relationship}</td>
+            <td className={`${theme.cellClass} tabular-nums`}>{rater.status}</td>
           </tr>
-        </thead>
-        <tbody>
-          {subject.nominatedRaters.map((rater, index) => (
-            <tr key={`${rater.name}-${rater.relationship}`} className="border-b" style={tableTheme(template.masterDesign).row(index)}>
-              <td className="px-3 py-3 tabular-nums">{rater.name}</td>
-              <td className="px-3 py-3 tabular-nums">{rater.relationship}</td>
-              <td className="px-3 py-3 tabular-nums">{rater.status}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <ClosingText block={block} />
-    </div>
+        ))}
+      </tbody>
+    </table>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="table" />
 }
 
 type SourcedComment = Report360Comment & { questionId: string }
@@ -1662,10 +1848,9 @@ function AiRecommendationsPage({ block, subject, template }: PageProps) {
   const merged = block.commentDisplayMode === 'combined'
   const manager = comments.filter((comment) => comment.relationship === 'manager')
   const others = comments.filter((comment) => comment.relationship !== 'manager')
-  return (
-    <div>
-      <PageTitle block={block} design={template.masterDesign} />
-      <p className="mt-2 text-xs text-gray-500">Data source: {block.dataSource || 'All'}</p>
+  const main = (
+    <>
+      <p className="text-xs text-gray-500">Data source: {block.dataSource || 'All'}</p>
       {merged ? (
         <SummaryGroup
           title="Insights"
@@ -1686,9 +1871,9 @@ function AiRecommendationsPage({ block, subject, template }: PageProps) {
           />
         </>
       )}
-      <ClosingText block={block} />
-    </div>
+    </>
   )
+  return <StandardLaidOutPage block={block} template={template} main={main} mainSlot="body" />
 }
 
 function selectedActionItems(block: Report360Block, subject: Report360Subject) {

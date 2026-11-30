@@ -246,6 +246,402 @@ export type Report360Block = {
   includeReinforcement: boolean
   // Custom Content Block
   customBody: string
+  /**
+   * Beautify report: freeform placement of bound objects on the page.
+   * Coordinates are percentages of the page (0–100). Absent = default flow layout.
+   * Content still comes from block settings; layout only places those bound regions.
+   */
+  canvasLayout?: Report360CanvasLayout
+  /** Visual treatment for chart-heavy blocks, set in Beautify report. */
+  chartStyle: Report360ChartStyle
+  /** Presentation options from Beautify report (layout chrome, type, table/chart polish). */
+  beautify: Report360Beautify
+}
+
+/** Bound objects that can be placed on a report page canvas. */
+export type Report360CanvasObjectId =
+  | 'label'
+  | 'title'
+  | 'body'
+  | 'photo'
+  | 'details'
+  | 'heading'
+  | 'introduction'
+  | 'chart'
+  | 'table'
+  | 'closing'
+  | 'participation'
+  | 'strengths'
+  | 'development'
+  | 'gapAnalysis'
+
+export type Report360ChartStyle = 'default' | 'modern' | 'soft' | 'bold'
+export type Report360TextAlign = 'left' | 'center' | 'right'
+export type Report360FontSize = 's' | 'm' | 'l' | 'xl'
+export type Report360FontWeight = 'regular' | 'semibold' | 'bold'
+export type Report360TableDensity = 'comfortable' | 'compact'
+export type Report360TableHeaderStyle = 'filled' | 'underline' | 'none'
+export type Report360CardStyle = 'flat' | 'outlined' | 'elevated'
+export type Report360LegendPosition = 'top' | 'bottom' | 'right'
+
+export const REPORT360_CHART_STYLES: { value: Report360ChartStyle; label: string; hint: string }[] = [
+  { value: 'default', label: 'Default', hint: 'Standard chart treatment' },
+  { value: 'modern', label: 'Modern', hint: 'Clean lines, soft grid' },
+  { value: 'soft', label: 'Soft', hint: 'Muted fills, rounded cards' },
+  { value: 'bold', label: 'Bold', hint: 'Strong strokes and contrast' },
+]
+
+export const REPORT360_FONT_SIZES: { value: Report360FontSize; label: string }[] = [
+  { value: 's', label: 'S' },
+  { value: 'm', label: 'M' },
+  { value: 'l', label: 'L' },
+  { value: 'xl', label: 'XL' },
+]
+
+export const REPORT360_FONT_WEIGHTS: { value: Report360FontWeight; label: string }[] = [
+  { value: 'regular', label: 'Regular' },
+  { value: 'semibold', label: 'Semibold' },
+  { value: 'bold', label: 'Bold' },
+]
+
+export const REPORT360_TEXT_ALIGNS: { value: Report360TextAlign; label: string }[] = [
+  { value: 'left', label: 'Left' },
+  { value: 'center', label: 'Center' },
+  { value: 'right', label: 'Right' },
+]
+
+export const REPORT360_CARD_STYLES: { value: Report360CardStyle; label: string }[] = [
+  { value: 'flat', label: 'Flat' },
+  { value: 'outlined', label: 'Outlined' },
+  { value: 'elevated', label: 'Elevated' },
+]
+
+export const REPORT360_TABLE_DENSITIES: { value: Report360TableDensity; label: string }[] = [
+  { value: 'comfortable', label: 'Comfortable' },
+  { value: 'compact', label: 'Compact' },
+]
+
+export const REPORT360_TABLE_HEADER_STYLES: { value: Report360TableHeaderStyle; label: string }[] = [
+  { value: 'filled', label: 'Filled' },
+  { value: 'underline', label: 'Underline' },
+  { value: 'none', label: 'None' },
+]
+
+export const REPORT360_LEGEND_POSITIONS: { value: Report360LegendPosition; label: string }[] = [
+  { value: 'top', label: 'Top' },
+  { value: 'bottom', label: 'Bottom' },
+  { value: 'right', label: 'Right' },
+]
+
+export type Report360ObjectStyle = {
+  fontSize: Report360FontSize
+  fontWeight: Report360FontWeight
+  textAlign: Report360TextAlign
+  zIndex: number
+  locked: boolean
+}
+
+export type Report360Beautify = {
+  backgroundColor: string
+  cardStyle: Report360CardStyle
+  showLegend: boolean
+  legendPosition: Report360LegendPosition
+  showGridlines: boolean
+  tableDensity: Report360TableDensity
+  tableHeaderStyle: Report360TableHeaderStyle
+  alternatingRows: boolean
+  snapToGrid: boolean
+  objectStyles: Partial<Record<Report360CanvasObjectId, Report360ObjectStyle>>
+}
+
+export const DEFAULT_OBJECT_STYLE: Report360ObjectStyle = {
+  fontSize: 'm',
+  fontWeight: 'regular',
+  textAlign: 'left',
+  zIndex: 1,
+  locked: false,
+}
+
+export function createDefaultBeautify(type: Report360BlockType = 'introduction'): Report360Beautify {
+  return {
+    backgroundColor: type === 'cover' ? '' : '#ffffff',
+    cardStyle: 'outlined',
+    showLegend: true,
+    legendPosition: 'bottom',
+    showGridlines: true,
+    tableDensity: 'comfortable',
+    tableHeaderStyle: 'filled',
+    alternatingRows: true,
+    snapToGrid: true,
+    objectStyles: {},
+  }
+}
+
+export function mergeBeautify(
+  type: Report360BlockType,
+  value?: Partial<Report360Beautify> | null,
+): Report360Beautify {
+  const base = createDefaultBeautify(type)
+  if (!value) return base
+  return {
+    ...base,
+    ...value,
+    objectStyles: { ...base.objectStyles, ...value.objectStyles },
+  }
+}
+
+export function getObjectStyle(
+  beautify: Report360Beautify | undefined,
+  id: Report360CanvasObjectId,
+): Report360ObjectStyle {
+  return { ...DEFAULT_OBJECT_STYLE, ...beautify?.objectStyles?.[id] }
+}
+
+export const REPORT360_TEXT_CANVAS_OBJECTS: Report360CanvasObjectId[] = [
+  'label',
+  'title',
+  'body',
+  'heading',
+  'introduction',
+  'closing',
+]
+
+export function isTextCanvasObject(id: Report360CanvasObjectId): boolean {
+  return REPORT360_TEXT_CANVAS_OBJECTS.includes(id)
+}
+
+export type Report360CanvasRect = {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export type Report360CanvasLayout = Partial<Record<Report360CanvasObjectId, Report360CanvasRect>>
+
+export const BEAUTIFY_SNAP_STEP = 2
+export const BEAUTIFY_PAGE_MARGIN = 6
+
+export function snapBeautifyValue(value: number, enabled: boolean, step = BEAUTIFY_SNAP_STEP) {
+  if (!enabled) return value
+  return Math.round(value / step) * step
+}
+
+export function alignCanvasObject(
+  layout: Report360CanvasLayout,
+  id: Report360CanvasObjectId,
+  edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom',
+  margin = BEAUTIFY_PAGE_MARGIN,
+): Report360CanvasLayout {
+  const box = layout[id]
+  if (!box) return layout
+  const next = { ...box }
+  if (edge === 'left') next.x = margin
+  if (edge === 'center') next.x = Math.max(0, (100 - box.w) / 2)
+  if (edge === 'right') next.x = Math.max(0, 100 - box.w - margin)
+  if (edge === 'top') next.y = margin
+  if (edge === 'middle') next.y = Math.max(0, (100 - box.h) / 2)
+  if (edge === 'bottom') next.y = Math.max(0, 100 - box.h - margin)
+  return { ...layout, [id]: next }
+}
+
+export function fontSizeClass(size: Report360FontSize = 'm') {
+  switch (size) {
+    case 's':
+      return 'text-[11px] leading-4'
+    case 'l':
+      return 'text-lg leading-6'
+    case 'xl':
+      return 'text-2xl leading-7'
+    default:
+      return 'text-sm leading-5'
+  }
+}
+
+export function fontWeightClass(weight: Report360FontWeight = 'regular') {
+  switch (weight) {
+    case 'semibold':
+      return 'font-semibold'
+    case 'bold':
+      return 'font-bold'
+    default:
+      return 'font-normal'
+  }
+}
+
+export function textAlignClass(align: Report360TextAlign = 'left') {
+  switch (align) {
+    case 'center':
+      return 'text-center'
+    case 'right':
+      return 'text-right'
+    default:
+      return 'text-left'
+  }
+}
+
+export function cardStyleClass(style: Report360CardStyle = 'outlined') {
+  switch (style) {
+    case 'flat':
+      return 'rounded-xl border border-transparent bg-white'
+    case 'elevated':
+      return 'rounded-xl border border-gray-100 bg-white shadow-md'
+    default:
+      return 'rounded-xl border border-gray-200 bg-white shadow-sm'
+  }
+}
+
+export function tableDensityCellClass(density: Report360TableDensity = 'comfortable') {
+  return density === 'compact' ? 'px-2 py-1.5' : 'px-3 py-3'
+}
+
+export const REPORT360_COVER_CANVAS_OBJECTS: Report360CanvasObjectId[] = [
+  'label',
+  'title',
+  'body',
+  'photo',
+  'details',
+]
+
+export const REPORT360_CANVAS_OBJECT_LABELS: Record<Report360CanvasObjectId, string> = {
+  label: 'Report label',
+  title: 'Subject name',
+  body: 'Body content',
+  photo: 'Photo',
+  details: 'Details panel',
+  heading: 'Page heading',
+  introduction: 'Introduction',
+  chart: 'Chart',
+  table: 'Data table',
+  closing: 'Closing text',
+  participation: 'Participation',
+  strengths: 'Top strengths',
+  development: 'Development areas',
+  gapAnalysis: 'Gap analysis',
+}
+
+/** @deprecated Use REPORT360_CANVAS_OBJECT_LABELS */
+export const REPORT360_COVER_CANVAS_LABELS = REPORT360_CANVAS_OBJECT_LABELS
+
+/** Default classic cover placement (% of page). */
+export const DEFAULT_COVER_CANVAS_LAYOUT: Report360CanvasLayout = {
+  label: { x: 7, y: 10, w: 52, h: 5 },
+  title: { x: 7, y: 17, w: 52, h: 16 },
+  body: { x: 7, y: 36, w: 48, h: 14 },
+  photo: { x: 66, y: 10, w: 27, h: 38 },
+  details: { x: 7, y: 58, w: 86, h: 30 },
+}
+
+const DEFAULT_TEXT_PAGE_LAYOUT: Report360CanvasLayout = {
+  heading: { x: 6, y: 6, w: 88, h: 8 },
+  introduction: { x: 6, y: 16, w: 88, h: 18 },
+  body: { x: 6, y: 36, w: 88, h: 42 },
+  closing: { x: 6, y: 82, w: 88, h: 10 },
+}
+
+const DEFAULT_CHART_PAGE_LAYOUT: Report360CanvasLayout = {
+  heading: { x: 6, y: 5, w: 88, h: 7 },
+  introduction: { x: 6, y: 13, w: 88, h: 10 },
+  chart: { x: 6, y: 26, w: 88, h: 52 },
+  closing: { x: 6, y: 82, w: 88, h: 10 },
+}
+
+const DEFAULT_TABLE_PAGE_LAYOUT: Report360CanvasLayout = {
+  heading: { x: 6, y: 5, w: 88, h: 7 },
+  introduction: { x: 6, y: 13, w: 88, h: 10 },
+  table: { x: 6, y: 26, w: 88, h: 52 },
+  closing: { x: 6, y: 82, w: 88, h: 10 },
+}
+
+const DEFAULT_EXEC_SUMMARY_LAYOUT: Report360CanvasLayout = {
+  heading: { x: 5, y: 4, w: 90, h: 6 },
+  introduction: { x: 5, y: 11, w: 90, h: 8 },
+  participation: { x: 5, y: 21, w: 90, h: 18 },
+  strengths: { x: 5, y: 42, w: 43, h: 22 },
+  development: { x: 52, y: 42, w: 43, h: 22 },
+  gapAnalysis: { x: 5, y: 67, w: 90, h: 18 },
+  closing: { x: 5, y: 88, w: 90, h: 7 },
+}
+
+export function getReport360CanvasObjects(type: Report360BlockType): Report360CanvasObjectId[] {
+  switch (type) {
+    case 'cover':
+      return [...REPORT360_COVER_CANVAS_OBJECTS]
+    case 'executiveSummary':
+      return ['heading', 'introduction', 'participation', 'strengths', 'development', 'gapAnalysis', 'closing']
+    case 'spiderChart':
+    case 'competencyPriorityIndex':
+      return ['heading', 'introduction', 'chart', 'closing']
+    case 'introduction':
+    case 'customContent':
+    case 'aiRecommendations':
+    case 'actionPlan':
+    case 'priorityComments':
+      return ['heading', 'introduction', 'body', 'closing']
+    case 'masterDesign':
+      return []
+    default:
+      return ['heading', 'introduction', 'table', 'closing']
+  }
+}
+
+export function getDefaultCanvasLayout(type: Report360BlockType): Report360CanvasLayout {
+  switch (type) {
+    case 'cover':
+      return { ...DEFAULT_COVER_CANVAS_LAYOUT }
+    case 'executiveSummary':
+      return { ...DEFAULT_EXEC_SUMMARY_LAYOUT }
+    case 'spiderChart':
+    case 'competencyPriorityIndex':
+      return { ...DEFAULT_CHART_PAGE_LAYOUT }
+    case 'introduction':
+    case 'customContent':
+    case 'aiRecommendations':
+    case 'actionPlan':
+    case 'priorityComments':
+      return { ...DEFAULT_TEXT_PAGE_LAYOUT }
+    default:
+      return { ...DEFAULT_TABLE_PAGE_LAYOUT }
+  }
+}
+
+export function blockSupportsChartStyle(type: Report360BlockType): boolean {
+  return (
+    type === 'spiderChart' ||
+    type === 'overallData' ||
+    type === 'rankingByRelationship' ||
+    type === 'keyDevelopmentAreas' ||
+    type === 'strengthGrowthIndicators' ||
+    type === 'competencyPriorityIndex' ||
+    type === 'competencyDetail' ||
+    type === 'executiveSummary'
+  )
+}
+
+export function blockSupportsTableStyle(type: Report360BlockType): boolean {
+  return (
+    type === 'overallData' ||
+    type === 'rankingByRelationship' ||
+    type === 'competencyDetail' ||
+    type === 'competencyPriorityIndex' ||
+    type === 'surveyRespondents' ||
+    type === 'nominatedRaters' ||
+    type === 'keyDevelopmentAreas' ||
+    type === 'strengthGrowthIndicators' ||
+    type === 'actionPlan' ||
+    type === 'executiveSummary'
+  )
+}
+
+export function mergeCanvasLayout(
+  type: Report360BlockType,
+  layout?: Report360CanvasLayout,
+): Report360CanvasLayout {
+  return { ...getDefaultCanvasLayout(type), ...layout }
+}
+
+export function hasCustomCanvasLayout(block: Report360Block): boolean {
+  return Boolean(block.canvasLayout && Object.keys(block.canvasLayout).length > 0)
 }
 
 export type Report360Template = {
@@ -432,6 +828,8 @@ function createBlock(
     showThemeTags: true,
     includeReinforcement: true,
     customBody: '',
+    chartStyle: 'default',
+    beautify: createDefaultBeautify(type),
     ...extras,
   }
 }
@@ -734,6 +1132,25 @@ export function cloneReport360Template(template: Report360Template): Report360Te
       spiderRelationships: [...block.spiderRelationships],
       lineStyles: { ...block.lineStyles },
       actionPlanPriorities: [...block.actionPlanPriorities],
+      canvasLayout: block.canvasLayout
+        ? Object.fromEntries(
+            Object.entries(block.canvasLayout).map(([key, rect]) => [key, { ...rect }]),
+          )
+        : undefined,
+      beautify: mergeBeautify(
+        block.type,
+        block.beautify
+          ? {
+              ...block.beautify,
+              objectStyles: Object.fromEntries(
+                Object.entries(block.beautify.objectStyles ?? {}).map(([key, style]) => [
+                  key,
+                  { ...style },
+                ]),
+              ),
+            }
+          : undefined,
+      ),
       commentQuestionIds: [...block.commentQuestionIds],
       conditionalTexts: block.conditionalTexts.map((item) => ({ ...item })),
     })),
@@ -787,6 +1204,18 @@ function mergeStoredBlock(freshBlock: Report360Block, previous?: Report360Block)
     showManagerComments: Boolean(previous.showManagerComments),
     generateRecommendations: previous.generateRecommendations ?? freshBlock.generateRecommendations,
     showSentimentBar: previous.showSentimentBar ?? freshBlock.showSentimentBar,
+    chartStyle:
+      previous.chartStyle === 'modern' ||
+      previous.chartStyle === 'soft' ||
+      previous.chartStyle === 'bold'
+        ? previous.chartStyle
+        : freshBlock.chartStyle,
+    canvasLayout: previous.canvasLayout
+      ? Object.fromEntries(
+          Object.entries(previous.canvasLayout).map(([key, rect]) => [key, { ...rect }]),
+        )
+      : undefined,
+    beautify: mergeBeautify(freshBlock.type, previous.beautify ?? freshBlock.beautify),
   }
 }
 

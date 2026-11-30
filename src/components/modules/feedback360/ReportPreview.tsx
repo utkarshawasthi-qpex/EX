@@ -5,7 +5,11 @@ import dynamic from 'next/dynamic'
 import { format, parse } from 'date-fns'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ReportPageStack, getReportPagePlan } from '@/components/modules/feedback360/ReportPages'
-import { getReport360MockSubject, getReport360Subjects, type Report360Template } from '@/data/mock-360-reports'
+import {
+  getReport360MockSubject,
+  getReport360Subjects,
+  type Report360Template,
+} from '@/data/mock-360-reports'
 import { buildSurvey360ExportRows } from '@/data/mock-360-export'
 import { mockSurvey360Deployments } from '@/data/mock/survey360Deployments'
 import type { Survey360 } from '@/data/mock/surveys360'
@@ -70,11 +74,11 @@ export function ReportPreview({
       return
     }
     if (!available.some((subject) => subject.id === selectedId)) {
-      setSelectedId(available[0].id)
+      setSelectedId(available[0]!.id)
     }
   }, [available, selectedId])
 
-  const employee = available.find((subject) => subject.id === selectedId) ?? available[0]
+  const employee = available.find((subject) => subject.id === selectedId)
   const selected = previewMode === 'mock' ? mockSubject : employee
   const subjectOptions: SelectOption[] = available.map((subject) => ({
     value: subject.id,
@@ -100,7 +104,9 @@ export function ReportPreview({
             {selectorsOpen ? '▾' : '▸'}
           </span>
           <span className="min-w-0 flex-1 truncate">
-            {previewMode === 'mock' ? 'Mock data' : `${deploymentOption?.label ?? 'Deployment'} · ${employee?.name ?? 'Employee'}`}
+            {previewMode === 'mock'
+              ? 'Mock data'
+              : `${deploymentOption?.label ?? 'Deployment'} · ${employee?.name ?? 'Employee'}`}
           </span>
         </button>
         {selectorsOpen ? (
@@ -111,7 +117,10 @@ export function ReportPreview({
                 <WuSelect
                   data={previewModeOptions}
                   accessorKey={{ value: 'value', label: 'label' }}
-                  value={previewModeOptions.find((option) => option.value === previewMode) ?? previewModeOptions[0]}
+                  value={
+                    previewModeOptions.find((option) => option.value === previewMode) ??
+                    previewModeOptions[0]
+                  }
                   onSelect={(option) => {
                     const next = (option as SelectOption | null)?.value
                     if (next === 'mock' || next === 'employee') setPreviewMode(next)
@@ -144,7 +153,9 @@ export function ReportPreview({
                   data={subjectOptions}
                   accessorKey={{ value: 'value', label: 'label' }}
                   value={selectedOption}
-                  onSelect={(option) => setSelectedId((option as SelectOption | null)?.value ?? selectedId)}
+                  onSelect={(option) =>
+                    setSelectedId((option as SelectOption | null)?.value ?? selectedId)
+                  }
                   variant="outlined"
                   placeholder="Select an employee"
                   disabled={previewMode === 'mock' || subjectOptions.length === 0}

@@ -1606,17 +1606,32 @@ export function AddWidgetModal({
 
         if (step === 4) {
           return (
-            <div className="mx-auto max-w-xl space-y-4 py-2">
-              <div>
-                <h2 className="text-base font-semibold text-gray-900">Sentiment analysis</h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  Optional for Lite. You can leave this off and still get classified topics.
-                </p>
+            <div className="flex min-h-[360px] flex-col items-center justify-center px-6">
+              <div
+                className={cn(
+                  'w-full max-w-md rounded-xl border bg-white p-6 shadow-sm transition-colors',
+                  showSentiment ? 'border-blue-200' : 'border-gray-200',
+                )}
+              >
+                <div className="flex items-start justify-between gap-6">
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-gray-900">
+                      Include sentiment analysis
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-gray-600">
+                      Optional for Lite. Leave off for a ranked topics list. Turn on to add
+                      Sentiment by topic and Topic map.
+                    </p>
+                  </div>
+                  <div className="shrink-0 pt-0.5">
+                    <WuToggle
+                      checked={showSentiment}
+                      onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
+                      Label="Include sentiment analysis"
+                    />
+                  </div>
+                </div>
               </div>
-              <TextAnalysisSentimentStep
-                showSentiment={showSentiment}
-                onChange={(checked) => updateWidgetConfig('showSentiment', checked)}
-              />
             </div>
           )
         }

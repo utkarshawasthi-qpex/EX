@@ -108,8 +108,6 @@ type AnalysisRow = {
 }
 
 const EMPTY_MIX: TextAnalysisSentimentMix = { negative: 0, neutral: 0, positive: 0 }
-const CALLOUT_MIN_RESPONSES = 10
-
 function mixTotal(mix: TextAnalysisSentimentMix) {
   return mix.negative + mix.neutral + mix.positive
 }
@@ -511,56 +509,19 @@ function SummaryTile({
   return <div className="flex min-w-0 flex-col px-4 py-3">{body}</div>
 }
 
-function TopicCallout({
-  label,
-  row,
-  tone,
-  onOpen,
-}: {
-  label: string
-  row: AnalysisRow
-  tone: 'positive' | 'negative'
-  onOpen: (row: AnalysisRow) => void
-}) {
-  const net = netScore(row.full)
-  return (
-    <SummaryTile
-      label={label}
-      onClick={() => onOpen(row)}
-      footer={`${row.fullMentions} responses · ${percent(row.full[tone], row.fullMentions)}% ${TONE[tone].label.toLowerCase()}`}
-    >
-      <div className="flex items-baseline gap-2">
-        <span className="truncate text-base font-semibold text-gray-900" title={row.name}>
-          {row.name}
-        </span>
-        <span className="shrink-0 text-sm font-semibold tabular-nums" style={{ color: netTextColor(net) }}>
-          {formatNet(net)}
-        </span>
-      </div>
-    </SummaryTile>
-  )
-}
-
 function SentimentSummary({
   rows,
   filter,
-  onOpenTopic,
 }: {
   rows: AnalysisRow[]
   filter: SentimentFilterValue
-  onOpenTopic: (row: AnalysisRow) => void
 }) {
   const fullMix = rows.reduce((mix, row) => addMix(mix, row.full), { ...EMPTY_MIX })
   const total = mixTotal(fullMix)
   const visibleTotal = rows.reduce((sum, row) => sum + row.mentions, 0)
 
-  const eligible = rows.filter((row) => row.fullMentions >= CALLOUT_MIN_RESPONSES)
-  const pool = eligible.length > 0 ? eligible : rows
-  const strongest = [...pool].sort((a, b) => netScore(b.full) - netScore(a.full))[0]
-  const concern = [...pool].sort((a, b) => netScore(a.full) - netScore(b.full))[0]
-
   return (
-    <div className="grid grid-cols-1 divide-y divide-gray-100 rounded-lg border border-gray-200 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
+    <div className="grid grid-cols-1 divide-y divide-gray-100 rounded-lg border border-gray-200 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:divide-x lg:divide-y-0">
       <SummaryTile
         label={filter === 'all' ? 'Responses analysed' : `${TONE[filter].label} responses`}
         footer={
@@ -575,13 +536,6 @@ function SentimentSummary({
       </SummaryTile>
 
       <OverallSentiment mix={fullMix} />
-
-      {strongest ? (
-        <TopicCallout label="Strongest topic" row={strongest} tone="positive" onOpen={onOpenTopic} />
-      ) : null}
-      {concern ? (
-        <TopicCallout label="Biggest concern" row={concern} tone="negative" onOpen={onOpenTopic} />
-      ) : null}
     </div>
   )
 }
@@ -1329,7 +1283,7 @@ export function TextAnalysisWidget({
       <FilteredWidgetGuard activeFilters={activeFilters}>
         {showSentiment ? (
           <div className="flex min-w-0 flex-col gap-4 pt-1">
-            <SentimentSummary rows={summaryRows} filter={sentimentFilter} onOpenTopic={(row) => openRow(row, 'all')} />
+            <SentimentSummary rows={summaryRows} filter={sentimentFilter} />
 
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex flex-col gap-1.5">

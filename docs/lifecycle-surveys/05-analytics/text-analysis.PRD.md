@@ -177,14 +177,14 @@ Optional mode is set at create via **Include sentiment analysis** (`config.showS
 
 ### Mode B — Sentiment analysis (`showSentiment` on)
 
-**Summary strip (four tiles)**
+**Summary strip (two tiles)**
 
 | Tile | Content |
 |---|---|
 | Responses analysed | Total (or filtered sentiment count + share); topics detected |
 | Overall sentiment | One stacked Negative / Neutral / Positive bar; % and counts. No net score on this tile. |
-| Strongest topic | Highest net among topics with ≥ 10 responses (click opens comments) |
-| Biggest concern | Lowest net among topics with ≥ 10 responses (click opens comments) |
+
+Topic-level strengths and concerns are read from **Sentiment by topic** (Net + Responses) and the **Topic map** — not from summary callouts.
 
 **Filters** (one row): **Sentiment** (All / Negative / Neutral / Positive) · **Topic** · **Sub-topic** (enabled after a topic is picked).
 

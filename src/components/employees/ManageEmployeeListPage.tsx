@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -15,6 +15,7 @@ import { EmployeeFiltersPage } from '@/components/employees/EmployeeFiltersPage'
 import { EmployeeImportPage } from '@/components/employees/EmployeeImportPage'
 import { EmployeeIntegrationsPage } from '@/components/employees/EmployeeIntegrationsPage'
 import { EmployeeSetupPage } from '@/components/employees/EmployeeSetupPage'
+import { FolderAdminTab } from '@/components/employees/FolderAdminTab'
 import { PortalContentPage } from '@/components/employees/PortalContentPage'
 import { PortalPermissionsPage } from '@/components/employees/PortalPermissionsPage'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -407,6 +408,19 @@ export function ManageEmployeeListPage() {
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('Employees')
   const [secondaryTab, setSecondaryTab] = useState<SecondaryTab>('list')
   const [portalTab, setPortalTab] = useState<PortalSecondaryTab>('content')
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const tab = params.get('tab')?.toLowerCase()
+    if (tab === 'admin') {
+      setPrimaryTab('Admin')
+    } else if (tab === 'portal') {
+      setPrimaryTab('Portal')
+    } else if (tab === 'integrations') {
+      setPrimaryTab('Integrations')
+    }
+  }, [])
   const [view, setView] = useState<DirectoryView>('list')
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
@@ -824,16 +838,7 @@ export function ManageEmployeeListPage() {
       </div>
 
       {primaryTab === 'Admin' ? (
-        <EmptyState
-          icon="wm-construction"
-          title="Admin is coming soon"
-          description="This section is part of the Employee Experience prototype."
-          action={
-            <WuButton variant="secondary" onClick={() => setPrimaryTab('Employees')}>
-              Back to Employees
-            </WuButton>
-          }
-        />
+        <FolderAdminTab />
       ) : primaryTab === 'Integrations' ? (
         <EmployeeIntegrationsPage />
       ) : (

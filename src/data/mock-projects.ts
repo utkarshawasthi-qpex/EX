@@ -38,6 +38,8 @@ export interface Project {
   tags: string[]
   folderId: string
   surveyCount?: number
+  isDefaultLegacy?: boolean
+  createdLabel?: string
   policy: ProjectPolicy
 }
 
@@ -70,6 +72,33 @@ export function defaultProjectPolicy(
     maxSurveys: null,
     ...overrides,
   }
+}
+
+export const DEFAULT_LEGACY_PROJECT: Project = {
+  id: 'proj_default_legacy',
+  name: 'Default (legacy surveys)',
+  description: 'Legacy surveys from before the architecture refactor.',
+  type: '—',
+  status: 'active',
+  owner: '—',
+  createdAt: '2025-01-01',
+  createdLabel: 'Before refactor',
+  updatedAt: '2026-01-01',
+  responses: 1240,
+  deployments: 18,
+  tags: ['legacy'],
+  folderId: 'new-folks',
+  surveyCount: 24,
+  isDefaultLegacy: true,
+  policy: defaultProjectPolicy({
+    ownerEmployeeId: 'emp_017',
+    ownerName: 'Hannah Lee',
+    authoringMode: 'create_edit_freely',
+    requireApproval: false,
+    canSeeRawResponses: true,
+    sendAudience: 'all_folder',
+    limitSurveys: false,
+  }),
 }
 
 export const MOCK_PROJECTS: Project[] = [
@@ -219,6 +248,7 @@ export function saveCreatedProject(project: Project): void {
 }
 
 export function getProjectById(projectId: string): Project | undefined {
+  if (projectId === DEFAULT_LEGACY_PROJECT.id) return DEFAULT_LEGACY_PROJECT
   const found =
     readCreatedProjects().find((project) => project.id === projectId) ??
     MOCK_PROJECTS.find((project) => project.id === projectId)

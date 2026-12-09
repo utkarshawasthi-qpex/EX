@@ -2,16 +2,17 @@
 
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { ExHeaderSearch } from '@/components/studies/ExHeaderSearch'
-import { MOCK_HEADER_USER } from '@/data/mock-header-user'
 import {
-  getHeaderBreadcrumbs,
-  getHeaderCategories,
-  getHeaderHomeLink,
-  getHeaderProductName,
-} from '@/lib/app-header'
+  SEEDED_HEADER_NOTIFICATIONS,
+  type HeaderNotificationItem,
+} from '@/data/mock-header-notifications'
+import { MOCK_HEADER_USER } from '@/data/mock-header-user'
+import { STUDY_FOLDERS } from '@/data/mock-studies'
+import { getHeaderBreadcrumbs, isExLandingPath } from '@/lib/app-header'
+import { getSelectedFolderId, subscribeSelectedFolder } from '@/lib/folderContext'
 import { cn } from '@/lib/utils'
 import { useRosterStore } from '@/lib/rosterStore'
 import { getCurrentUser, type AppUser } from '@/lib/userContext'
@@ -20,10 +21,6 @@ import {
   subscribeSurveyBuilderCrumb,
 } from '@/lib/surveyBuilderCrumb'
 
-const WuAppHeaderMenu = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuAppHeaderMenu })),
-  { ssr: false },
-)
 const WuAppHeaderBar = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuAppHeaderBar })),
   { ssr: false },
@@ -37,6 +34,47 @@ const WuAppHeaderAccount = dynamic(
   { ssr: false },
 )
 
+type ExSubModule = {
+  id: string
+  label: string
+  icon: string
+  href?: string
+  badge?: string
+  badgeTone?: 'blue' | 'grey'
+  disabled?: boolean
+}
+
+const EX_SUB_MODULES: ExSubModule[] = [
+  {
+    id: 'surveys',
+    label: 'Surveys',
+    icon: 'wm-assignment',
+    href: '/lifecycle',
+  },
+  {
+    id: '360',
+    label: '360 Feedback',
+    icon: 'wm-donut-large',
+    href: '/360',
+  },
+  {
+    id: 'action-planning',
+    label: 'Action Planning',
+    icon: 'wm-playlist-add-check',
+    href: '/lifecycle/analytics/action-plans',
+    badge: 'NEW',
+    badgeTone: 'blue',
+  },
+  {
+    id: 'manager-portal',
+    label: 'Manager Portal',
+    icon: 'wm-supervisor-account',
+    badge: 'PHASE 2',
+    badgeTone: 'grey',
+    disabled: true,
+  },
+]
+
 export function ExAppHeader() {
   const pathname = usePathname()
   const router = useRouter()
@@ -44,24 +82,97 @@ export function ExAppHeader() {
   const [user, setUser] = useState<AppUser | null>(null)
   const { setup } = useRosterStore()
 
+  const [productMenuOpen, setProductMenuOpen] = useState(false)
+  const [exExpanded, setExExpanded] = useState(true)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const [notifications, setNotifications] = useState<HeaderNotificationItem[]>(
+    SEEDED_HEADER_NOTIFICATIONS,
+  )
+
+  const productMenuRef = useRef<HTMLDivElement>(null)
+  const notifRef = useRef<HTMLDivElement>(null)
+
+  const selectedFolderId = useSyncExternalStore(
+    subscribeSelectedFolder,
+    getSelectedFolderId,
+    () => 'new-folks',
+  )
+
   const surveyCrumb = useSyncExternalStore(
     subscribeSurveyBuilderCrumb,
     getSurveyBuilderCrumb,
     () => '',
   )
+
+  const activeFolderLabel =
+    selectedFolderId === 'all-folders'
+      ? 'All folders'
+      : selectedFolderId === 'new-folks'
+        ? setup.folderName || 'New folks'
+        : (STUDY_FOLDERS.find((f) => f.value === selectedFolderId)?.label ?? 'New folks')
+
   const isSurveyEditor =
     /^\/lifecycle\/surveys\/[^/]+\/edit/.test(pathname) ||
     /^\/360\/surveys\/[^/]+\/edit/.test(pathname)
-  const breadcrumbs = isSurveyEditor
-    ? [
-        { label: setup.folderName || 'New folks', href: '/lifecycle' },
-        { label: surveyCrumb || 'Survey', href: pathname },
-      ]
-    : getHeaderBreadcrumbs(pathname, setup.folderName)
+
+  const breadcrumbs =
+    isExLandingPath(pathname) && selectedFolderId === 'all-folders'
+      ? [{ label: 'All folders', href: '/lifecycle' }]
+      : isSurveyEditor
+        ? [
+            { label: activeFolderLabel, href: '/lifecycle' },
+            { label: surveyCrumb || 'Survey', href: pathname },
+          ]
+        : getHeaderBreadcrumbs(pathname, activeFolderLabel)
+
+  const unreadCount = notifications.filter((item) => item.unread).length
 
   useEffect(() => {
     setUser(getCurrentUser())
   }, [pathname])
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node
+      if (productMenuRef.current && !productMenuRef.current.contains(target)) {
+        setProductMenuOpen(false)
+      }
+      if (notifRef.current && !notifRef.current.contains(target)) {
+        setNotifOpen(false)
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setProductMenuOpen(false)
+        setNotifOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
+
+  function isSubModuleActive(mod: ExSubModule): boolean {
+    if (mod.id === 'surveys') {
+      return (
+        pathname === '/lifecycle' ||
+        pathname === '/studies' ||
+        pathname.startsWith('/lifecycle/projects') ||
+        pathname.startsWith('/lifecycle/surveys') ||
+        pathname.startsWith('/lifecycle/roster')
+      )
+    }
+    if (mod.id === '360') {
+      return pathname.startsWith('/360')
+    }
+    if (mod.id === 'action-planning') {
+      return pathname.startsWith('/lifecycle/analytics/action-plans')
+    }
+    return false
+  }
 
   function handleLogout() {
     if (typeof window !== 'undefined') {
@@ -81,15 +192,142 @@ export function ExAppHeader() {
     router.push('/lifecycle')
   }
 
+  function handleNotificationClick(item: HeaderNotificationItem) {
+    setNotifications((current) =>
+      current.map((n) => (n.id === item.id ? { ...n, unread: false } : n)),
+    )
+    setNotifOpen(false)
+    if (item.href) {
+      router.push(item.href)
+    }
+  }
+
+  function handleMarkAllRead() {
+    setNotifications((current) => current.map((n) => ({ ...n, unread: false })))
+    showToast({ variant: 'success', message: 'All notifications marked as read' })
+  }
+
   return (
     <div className="sticky top-0 z-50 w-full">
       <header className="relative flex h-12 items-center justify-between bg-[#041f49] text-white wu-bg-blue-switcher">
-        <WuAppHeaderMenu
-          productCategories={getHeaderCategories()}
-          activeProductName={getHeaderProductName(pathname)}
-          homeLink={getHeaderHomeLink(pathname)}
-        />
-        <nav className="flex min-w-0 flex-1 items-center gap-2 px-4 text-xs text-white" aria-label="Breadcrumb">
+        {/* Product switcher dropdown */}
+        <div ref={productMenuRef} className="relative flex h-full shrink-0 items-center">
+          <button
+            type="button"
+            onClick={() => {
+              setProductMenuOpen((open) => !open)
+              setNotifOpen(false)
+            }}
+            aria-expanded={productMenuOpen}
+            aria-haspopup="menu"
+            className="flex h-full items-center gap-2.5 border-r border-white/15 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+          >
+            <span className="flex size-6 items-center justify-center rounded bg-[#1B87E6] text-xs font-bold text-white">
+              EX
+            </span>
+            <span className="whitespace-nowrap">Employee Experience</span>
+            <span
+              className={cn(
+                'wm-expand-more text-base text-white/80 transition-transform',
+                productMenuOpen && 'rotate-180',
+              )}
+              aria-hidden
+            />
+          </button>
+
+          {productMenuOpen && (
+            <div
+              role="menu"
+              className="absolute left-2 top-full z-50 mt-1.5 w-[280px] rounded-lg border border-gray-200 bg-white py-2 text-gray-900 shadow-xl"
+            >
+              <button
+                type="button"
+                onClick={() => setExExpanded((open) => !open)}
+                className="flex w-full items-center justify-between px-3.5 py-2 text-left hover:bg-gray-50"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-7 items-center justify-center rounded bg-[#041f49] text-xs font-bold text-white">
+                    EX
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold text-[#041f49]">Employee Experience</div>
+                    <div className="text-[11px] text-gray-500">Listening &amp; engagement suite</div>
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    'wm-expand-more text-base text-gray-500 transition-transform',
+                    exExpanded && 'rotate-180',
+                  )}
+                  aria-hidden
+                />
+              </button>
+
+              {exExpanded && (
+                <div className="mt-1 border-t border-gray-100 px-2 pt-1.5">
+                  {EX_SUB_MODULES.map((mod) => {
+                    const active = isSubModuleActive(mod)
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        disabled={mod.disabled}
+                        role="menuitem"
+                        onClick={() => {
+                          if (mod.disabled || !mod.href) return
+                          setProductMenuOpen(false)
+                          router.push(mod.href)
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors',
+                          mod.disabled
+                            ? 'cursor-not-allowed text-gray-400'
+                            : active
+                              ? 'bg-blue-50 font-medium text-[#1B87E6]'
+                              : 'text-gray-700 hover:bg-gray-100',
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            className={cn(
+                              mod.icon,
+                              'text-base',
+                              mod.disabled
+                                ? 'text-gray-300'
+                                : active
+                                  ? 'text-[#1B87E6]'
+                                  : 'text-gray-500',
+                            )}
+                            aria-hidden
+                          />
+                          <span>{mod.label}</span>
+                        </span>
+                        {mod.badge && (
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+                              mod.badgeTone === 'blue'
+                                ? 'bg-blue-100 text-[#1B87E6]'
+                                : 'bg-gray-100 text-gray-500',
+                            )}
+                          >
+                            {mod.badge}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Breadcrumb */}
+        <nav
+          className="flex min-w-0 flex-1 items-center gap-2 px-4 text-xs text-white"
+          aria-label="Breadcrumb"
+        >
           {breadcrumbs.map((crumb, index) => (
             <span key={`${crumb.href}_${index}`} className="flex min-w-0 items-center gap-2">
               <button
@@ -110,6 +348,8 @@ export function ExAppHeader() {
             </span>
           ))}
         </nav>
+
+        {/* Right utility bar */}
         <section className="flex shrink-0 items-center justify-end gap-2 pr-4">
           <WuAppHeaderBar className="!w-auto !min-w-0 !flex-none">
             <ExHeaderSearch />
@@ -122,14 +362,95 @@ export function ExAppHeader() {
             Upgrade Now
           </button>
           <WuAppHeaderHelp />
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center rounded-full border border-white text-white transition-colors hover:bg-white hover:text-[#041f49]"
-            aria-label="Notifications"
-            onClick={() => showToast({ variant: 'info', message: 'No new notifications' })}
-          >
-            <span className="wm-notifications text-xl" aria-hidden />
-          </button>
+
+          {/* Notification bell + 320px popover */}
+          <div ref={notifRef} className="relative">
+            <button
+              type="button"
+              className="relative flex size-8 items-center justify-center rounded-full border border-white text-white transition-colors hover:bg-white hover:text-[#041f49]"
+              aria-label="Notifications"
+              aria-expanded={notifOpen}
+              onClick={() => {
+                setNotifOpen((open) => !open)
+                setProductMenuOpen(false)
+              }}
+            >
+              <span className="wm-notifications text-xl" aria-hidden />
+              {unreadCount > 0 && (
+                <span
+                  className="absolute right-0.5 top-0.5 size-2 rounded-full bg-[#ffb21a] ring-2 ring-[#041f49]"
+                  aria-hidden
+                />
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 top-full z-50 mt-2 w-[320px] rounded-lg border border-gray-200 bg-white text-gray-900 shadow-xl">
+                <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+                  <span className="text-sm font-semibold text-[#041f49]">Notifications</span>
+                  {unreadCount > 0 && (
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#1B87E6]">
+                      {unreadCount} new
+                    </span>
+                  )}
+                </div>
+
+                <ul className="divide-y divide-gray-100">
+                  {notifications.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleNotificationClick(item)}
+                        className={cn(
+                          'flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-gray-50',
+                          item.unread && 'bg-blue-50/35',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full',
+                            item.unread
+                              ? 'bg-blue-100 text-[#1B87E6]'
+                              : 'bg-gray-100 text-gray-500',
+                          )}
+                        >
+                          <span className={`${item.icon} text-base`} aria-hidden />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={cn(
+                              'text-xs leading-snug text-gray-800',
+                              item.unread && 'font-medium text-gray-900',
+                            )}
+                          >
+                            {item.title}
+                          </p>
+                          <p className="mt-1 text-[11px] text-gray-500">{item.timestamp}</p>
+                        </div>
+                        {item.unread && (
+                          <span
+                            className="mt-1.5 size-2 shrink-0 rounded-full bg-[#1B87E6]"
+                            aria-hidden
+                          />
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="border-t border-gray-100 px-4 py-2.5 text-center">
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-xs font-medium text-[#1B87E6] hover:underline"
+                  >
+                    Mark all read
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <WuAppHeaderAccount user={MOCK_HEADER_USER} onLogout={handleLogout} />
         </section>
       </header>

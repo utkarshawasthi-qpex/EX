@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 
 const navItems = [
+  { label: 'Projects', href: '/lifecycle', icon: 'wm-folder' },
   { label: 'Surveys', href: '/lifecycle/surveys', icon: 'wm-format-list-bulleted' },
   { label: 'Rules', href: '/lifecycle/rules', icon: 'wm-account-tree' },
   { label: 'Roster', href: '/lifecycle/roster', icon: 'wm-groups' },

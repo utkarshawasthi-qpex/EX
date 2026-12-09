@@ -1,109 +1,246 @@
-export type ProjectStatus = 'active' | 'draft' | 'archived';
+export type ProjectStatus = 'active' | 'draft' | 'archived'
+
+/** What a project owner may do with surveys / templates. */
+export type ProjectAuthoringMode =
+  | 'create_edit_freely'
+  | 'templates_only'
+  | 'allowed_templates_only'
+
+/** Who the project owner can send surveys to. */
+export type ProjectSendAudience = 'all_folder' | 'project_cohort' | 'selected_segments'
+
+export type ProjectPolicy = {
+  ownerEmployeeId: string
+  ownerName: string
+  authoringMode: ProjectAuthoringMode
+  allowedTemplateIds: string[]
+  requireApproval: boolean
+  /** Folder Admin–assigned approver (roster employee). Required when requireApproval. */
+  approverEmployeeId: string | null
+  approverName: string | null
+  canSeeRawResponses: boolean
+  sendAudience: ProjectSendAudience
+  limitSurveys: boolean
+  maxSurveys: number | null
+}
 
 export interface Project {
-  id: string;
-  name: string;
-  description: string;
-  type: string;
-  status: ProjectStatus;
-  owner: string;
-  createdAt: string;
-  updatedAt: string;
-  responses: number;
-  deployments: number;
-  tags: string[];
+  id: string
+  name: string
+  description: string
+  type: string
+  status: ProjectStatus
+  owner: string
+  createdAt: string
+  updatedAt: string
+  responses: number
+  deployments: number
+  tags: string[]
+  folderId: string
+  surveyCount?: number
+  policy: ProjectPolicy
+}
+
+export const AUTHORING_MODE_OPTIONS: { value: ProjectAuthoringMode; label: string }[] = [
+  { value: 'create_edit_freely', label: 'Create & edit freely' },
+  { value: 'templates_only', label: 'Create from templates only' },
+  { value: 'allowed_templates_only', label: 'Use allowed templates only (no create)' },
+]
+
+export const SEND_AUDIENCE_OPTIONS: { value: ProjectSendAudience; label: string }[] = [
+  { value: 'all_folder', label: 'All folder employees' },
+  { value: 'project_cohort', label: 'Project cohort only' },
+  { value: 'selected_segments', label: 'Selected segments' },
+]
+
+export function defaultProjectPolicy(
+  overrides?: Partial<ProjectPolicy>,
+): ProjectPolicy {
+  return {
+    ownerEmployeeId: '',
+    ownerName: '',
+    authoringMode: 'templates_only',
+    allowedTemplateIds: [],
+    requireApproval: false,
+    approverEmployeeId: null,
+    approverName: null,
+    canSeeRawResponses: false,
+    sendAudience: 'project_cohort',
+    limitSurveys: false,
+    maxSurveys: null,
+    ...overrides,
+  }
 }
 
 export const MOCK_PROJECTS: Project[] = [
   {
-    id: '1',
-    name: 'Workplace Culture - COPIED',
-    description: 'Copied study for culture insights',
-    type: 'Survey',
+    id: 'proj_engineering_pulse',
+    name: 'Engineering Pulse',
+    description: 'Ongoing pulse and onboarding checks for engineering.',
+    type: 'Engagement',
     status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['culture'],
+    owner: 'Priya Nair',
+    createdAt: '2026-01-12',
+    updatedAt: '2026-03-01',
+    responses: 420,
+    deployments: 3,
+    tags: ['engineering', 'pulse'],
+    folderId: 'new-folks',
+    surveyCount: 4,
+    policy: defaultProjectPolicy({
+      ownerEmployeeId: 'emp_003',
+      ownerName: 'Priya Nair',
+      authoringMode: 'templates_only',
+      allowedTemplateIds: ['ftpl_engagement_core', 'ftpl_onboarding_d30'],
+      requireApproval: true,
+      approverEmployeeId: 'emp_017',
+      approverName: 'Hannah Lee',
+      canSeeRawResponses: false,
+      sendAudience: 'project_cohort',
+      limitSurveys: true,
+      maxSurveys: 10,
+    }),
   },
   {
-    id: '2',
-    name: 'Workplace Culture - COPIED',
-    description: 'Copied study for culture insights',
-    type: 'Survey',
+    id: 'proj_sales_pulse',
+    name: 'Sales Pulse',
+    description: 'Sales team listening and exit checks.',
+    type: 'Engagement',
     status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['culture'],
-  },
-  {
-    id: '3',
-    name: 'Workplace Culture - COPIED',
-    description: 'Copied study for culture insights',
-    type: 'Survey',
-    status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['culture'],
-  },
-  {
-    id: '4',
-    name: 'Workplace Culture - COPIED',
-    description: 'Copied study for culture insights',
-    type: 'Survey',
-    status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['culture'],
-  },
-  {
-    id: '5',
-    name: 'new',
-    description: 'New survey draft',
-    type: 'Survey',
-    status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['draft'],
-  },
-  {
-    id: '6',
-    name: 'new',
-    description: 'New survey draft',
-    type: 'Survey',
-    status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-06-04',
-    updatedAt: '2026-06-04',
-    responses: 0,
-    deployments: 0,
-    tags: ['draft'],
-  },
-  {
-    id: '7',
-    name: 'Workplace Culture',
-    description: 'Primary culture survey',
-    type: 'Survey',
-    status: 'active',
-    owner: 'Admin',
-    createdAt: '2026-05-12',
-    updatedAt: '2026-05-12',
-    responses: 500,
+    owner: 'Ethan Wilson',
+    createdAt: '2026-02-03',
+    updatedAt: '2026-03-10',
+    responses: 180,
     deployments: 2,
-    tags: ['culture', 'active'],
+    tags: ['sales'],
+    folderId: 'new-folks',
+    surveyCount: 2,
+    policy: defaultProjectPolicy({
+      ownerEmployeeId: 'emp_013',
+      ownerName: 'Ethan Wilson',
+      authoringMode: 'allowed_templates_only',
+      allowedTemplateIds: ['ftpl_engagement_core', 'ftpl_exit_standard'],
+      requireApproval: false,
+      canSeeRawResponses: false,
+      sendAudience: 'selected_segments',
+    }),
   },
-];
+  {
+    id: 'proj_allhands_engagement',
+    name: 'All-hands Engagement — Company-wide listening for leadership reviews and board reporting',
+    description: 'Company-wide engagement and eNPS.',
+    type: 'Engagement',
+    status: 'active',
+    owner: 'Hannah Lee',
+    createdAt: '2025-11-18',
+    updatedAt: '2026-01-05',
+    responses: 2500,
+    deployments: 1,
+    tags: ['company-wide'],
+    folderId: 'new-folks',
+    surveyCount: 1,
+    policy: defaultProjectPolicy({
+      ownerEmployeeId: 'emp_017',
+      ownerName: 'Hannah Lee',
+      authoringMode: 'create_edit_freely',
+      allowedTemplateIds: [
+        'ftpl_engagement_core',
+        'ftpl_onboarding_d30',
+        'ftpl_exit_standard',
+        'ftpl_enps_lite',
+      ],
+      requireApproval: true,
+      approverEmployeeId: 'emp_001',
+      approverName: 'Sarah Johnson',
+      canSeeRawResponses: true,
+      sendAudience: 'all_folder',
+      limitSurveys: false,
+    }),
+  },
+  {
+    id: 'proj_ca500_ops',
+    name: 'CA-500 Operations',
+    description: 'Operations listening for CA-500 cohort.',
+    type: 'Lifecycle',
+    status: 'draft',
+    owner: 'Nora Scott',
+    createdAt: '2026-03-01',
+    updatedAt: '2026-03-01',
+    responses: 0,
+    deployments: 0,
+    tags: ['ops'],
+    folderId: 'ca-500',
+    surveyCount: 1,
+    policy: defaultProjectPolicy({
+      ownerEmployeeId: 'emp_023',
+      ownerName: 'Nora Scott',
+      authoringMode: 'templates_only',
+      allowedTemplateIds: ['ftpl_ops_pulse'],
+      requireApproval: false,
+      canSeeRawResponses: false,
+      sendAudience: 'project_cohort',
+      limitSurveys: true,
+      maxSurveys: 5,
+    }),
+  },
+]
+
+const ACTIVE_PROJECT_KEY = 'ex_active_project_id'
+const CREATED_PROJECTS_KEY = 'ex_created_projects'
+
+function readCreatedProjects(): Project[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.sessionStorage.getItem(CREATED_PROJECTS_KEY)
+    return raw ? (JSON.parse(raw) as Project[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function getActiveProjectId(): string | null {
+  if (typeof window === 'undefined') return null
+  return window.sessionStorage.getItem(ACTIVE_PROJECT_KEY)
+}
+
+export function setActiveProjectId(projectId: string | null): void {
+  if (typeof window === 'undefined') return
+  if (!projectId) {
+    window.sessionStorage.removeItem(ACTIVE_PROJECT_KEY)
+    return
+  }
+  window.sessionStorage.setItem(ACTIVE_PROJECT_KEY, projectId)
+}
+
+export function saveCreatedProject(project: Project): void {
+  if (typeof window === 'undefined') return
+  const created = [project, ...readCreatedProjects().filter((item) => item.id !== project.id)]
+  window.sessionStorage.setItem(CREATED_PROJECTS_KEY, JSON.stringify(created))
+}
+
+export function getProjectById(projectId: string): Project | undefined {
+  const found =
+    readCreatedProjects().find((project) => project.id === projectId) ??
+    MOCK_PROJECTS.find((project) => project.id === projectId)
+  if (!found) return undefined
+  // Backfill policy if an older session object is missing it.
+  if (!found.policy) {
+    return {
+      ...found,
+      policy: defaultProjectPolicy({
+        ownerName: found.owner,
+      }),
+    }
+  }
+  return found
+}
+
+export function listProjectsForFolder(folderId: string): Project[] {
+  const created = readCreatedProjects().filter((project) => project.folderId === folderId)
+  const seeded = MOCK_PROJECTS.filter((project) => project.folderId === folderId)
+  return [...created, ...seeded]
+}
+
+export function canProjectOwnerCreateSurvey(project: Project): boolean {
+  return project.policy.authoringMode !== 'allowed_templates_only'
+}

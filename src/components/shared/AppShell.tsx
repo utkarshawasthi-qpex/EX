@@ -49,6 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isPublicShare = pathname.startsWith('/share/')
   const isLanding = isExLandingPath(pathname)
   const isEmployeeList = isEmployeeListPath(pathname)
+  const isProjectWorkspace = /^\/lifecycle\/projects\/[^/]+/.test(pathname)
 
   useEffect(() => {
     setEmployeeMode(isEmployeeContext())
@@ -101,7 +102,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {isAnalyticsPortal ? (
         <AnalyticsPortalShell>{children}</AnalyticsPortalShell>
       ) : (
-        <ChromeShell showSidebar={!isLanding && !isEmployeeList && !pathname.startsWith('/360')}>
+        <ChromeShell
+          showSidebar={
+            !isLanding &&
+            !isEmployeeList &&
+            !isProjectWorkspace &&
+            !pathname.startsWith('/360')
+          }
+        >
           {children}
         </ChromeShell>
       )}

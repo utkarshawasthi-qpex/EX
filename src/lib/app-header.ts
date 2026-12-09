@@ -1,4 +1,5 @@
 import { APP_HEADER_CATEGORIES } from '@/data/app-header-categories';
+import { getProjectById } from '@/data/mock-projects';
 
 export function isEmpowerPath(pathname: string): boolean {
   return pathname === '/empower' || pathname.startsWith('/empower/');
@@ -71,6 +72,14 @@ export function getHeaderBreadcrumbs(
     return [
       { label: folderName, href: '/lifecycle' },
       { label: 'Manage Employee List', href: '/lifecycle/roster' },
+    ]
+  }
+  if (pathname.startsWith('/lifecycle/projects/')) {
+    const projectId = pathname.split('/')[3]
+    const project = getProjectById(projectId)
+    return [
+      { label: folderName, href: '/lifecycle' },
+      { label: project?.name ?? 'Project', href: pathname },
     ]
   }
   if (pathname.startsWith('/lifecycle/surveys')) {

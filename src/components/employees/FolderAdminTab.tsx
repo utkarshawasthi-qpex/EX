@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { format } from 'date-fns'
 import { useEffect, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
@@ -517,6 +518,25 @@ export function FolderAdminTab() {
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Section E — Architecture Migration */}
+      <section className="rounded-lg border border-blue-200 bg-blue-50/40 p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-2xl">
+            <h2 className="text-base font-semibold text-[#041f49]">Architecture Migration</h2>
+            <p className="mt-1 text-xs text-gray-600">
+              Consolidate legacy folders into the new 4-level Account → Folder → Project → Survey
+              model to eliminate duplicate employee directories. Reversible for 30 days with zero
+              data loss.
+            </p>
+          </div>
+          <Link href="/migration">
+            <WuButton variant="primary" size="sm">
+              Start migration
+            </WuButton>
+          </Link>
         </div>
       </section>
 

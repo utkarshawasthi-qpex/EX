@@ -111,12 +111,15 @@ export function ExAppHeader() {
         ? setup.folderName || 'New folks'
         : (STUDY_FOLDERS.find((f) => f.value === selectedFolderId)?.label ?? 'New folks')
 
+  const isMigrationWizard = pathname.startsWith('/migration')
+
   const isSurveyEditor =
     /^\/lifecycle\/surveys\/[^/]+\/edit/.test(pathname) ||
     /^\/360\/surveys\/[^/]+\/edit/.test(pathname)
 
-  const breadcrumbs =
-    isExLandingPath(pathname) && selectedFolderId === 'all-folders'
+  const breadcrumbs = isMigrationWizard
+    ? [{ label: 'Architecture Migration', href: '/migration' }]
+    : isExLandingPath(pathname) && selectedFolderId === 'all-folders'
       ? [{ label: 'All folders', href: '/lifecycle' }]
       : isSurveyEditor
         ? [
@@ -209,7 +212,13 @@ export function ExAppHeader() {
 
   return (
     <div className="sticky top-0 z-50 w-full">
-      <header className="relative flex h-12 items-center justify-between bg-[#041f49] text-white wu-bg-blue-switcher">
+      <header
+        className={cn(
+          'relative flex h-12 items-center justify-between bg-[#041f49] text-white wu-bg-blue-switcher',
+          isMigrationWizard && 'pointer-events-none select-none opacity-85',
+        )}
+        aria-disabled={isMigrationWizard || undefined}
+      >
         {/* Product switcher dropdown */}
         <div ref={productMenuRef} className="relative flex h-full shrink-0 items-center">
           <button

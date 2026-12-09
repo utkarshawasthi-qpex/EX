@@ -140,10 +140,20 @@ export function StudiesListPage() {
   const [manageAccessOpen, setManageAccessOpen] = useState(false)
   const [hasLegacySurveys] = useState(true)
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false)
+  const [migrationBannerDismissed, setMigrationBannerDismissed] = useState(false)
+
+  const realFolderCount = useMemo(
+    () => folders.filter((f) => f.value !== 'all-folders').length,
+    [folders],
+  )
 
   useEffect(() => {
     // Hydrate any session-created projects so returning to /lifecycle keeps them visible.
     if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('folder') === 'acme') {
+      setSelectedFolderId('new-folks')
+    }
     try {
       const raw = window.sessionStorage.getItem('ex_created_projects')
       if (!raw) return
@@ -157,10 +167,12 @@ export function StudiesListPage() {
   }, [])
 
   const isAllFolders = folder.value === 'all-folders'
-  const showDefaultLegacyRow = folder.value === 'new-folks' && hasLegacySurveys
+  const showDefaultLegacyRow = (folder.value === 'new-folks' || isAllFolders) && hasLegacySurveys
 
   const visibleProjects = useMemo(() => {
-    if (isAllFolders) return projects
+    if (isAllFolders) {
+      return showDefaultLegacyRow ? [DEFAULT_LEGACY_PROJECT, ...projects] : projects
+    }
     const filtered = projects.filter((project) => project.folderId === folder.value)
     if (showDefaultLegacyRow) {
       return [DEFAULT_LEGACY_PROJECT, ...filtered]
@@ -297,8 +309,32 @@ export function StudiesListPage() {
 
   return (
     <div className="flex min-h-full flex-col bg-white pt-5">
+      {realFolderCount >= 3 && !migrationBannerDismissed && (
+        <div className="mx-6 mb-3 flex items-center justify-between gap-4 rounded-md border border-[#1B87E6]/30 bg-[#1B87E6] px-4 py-2.5 text-sm text-white shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="wm-auto-awesome text-base text-white" aria-hidden />
+            <span>
+              You have {realFolderCount} folders today. Consolidate to the new architecture to
+              eliminate duplicate directories and simplify access management.
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-4 text-xs font-semibold">
+            <Link href="/migration" className="underline underline-offset-2 hover:text-blue-100">
+              Start migration →
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMigrationBannerDismissed(true)}
+              className="text-white/80 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {hasLegacySurveys && !legacyBannerDismissed && (
-        <div className="mx-6 mb-4 flex items-center justify-between gap-4 rounded-md border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-sm text-[#041f49]">
+        <div className="mx-6 mb-4 flex items-center justify-between gap-4 rounded-md border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-[#041f49]">
           <div className="flex items-center gap-2.5">
             <span className="wm-info text-base text-[#1B87E6]" aria-hidden />
             <span>
@@ -314,13 +350,9 @@ export function StudiesListPage() {
             >
               Dismiss
             </button>
-            <button
-              type="button"
-              onClick={() => undefined}
-              className="text-[#1B87E6] hover:underline"
-            >
+            <Link href="/migration" className="text-[#1B87E6] hover:underline">
               Learn how →
-            </button>
+            </Link>
           </div>
         </div>
       )}
@@ -352,14 +384,16 @@ export function StudiesListPage() {
 
           <div className="flex flex-col items-end gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
-                onClick={() => setManageAccessOpen(true)}
-              >
-                <span className="wm-share text-base" aria-hidden />
-                Share folder
-              </button>
+              {!isAllFolders && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
+                  onClick={() => setManageAccessOpen(true)}
+                >
+                  <span className="wm-share text-base" aria-hidden />
+                  Share folder
+                </button>
+              )}
               <WuButton variant="primary" onClick={() => setCreateOpen(true)}>
                 + New project
               </WuButton>

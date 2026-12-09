@@ -491,21 +491,41 @@ export function ManageAccessModal({
 
             {openSections.capabilities && (
               <div className="border-t border-gray-100 px-4 pb-4 pt-3">
-                <p className="text-xs text-gray-500">
-                  Currently enabled for Projects in this folder ({enabledCapabilities.length} of{' '}
-                  {FOLDER_CAPABILITY_DEFINITIONS.length}):
+                <p className="mb-2.5 text-xs text-gray-500">
+                  Read-only summary of folder capabilities ({enabledCapabilities.length} of{' '}
+                  {FOLDER_CAPABILITY_DEFINITIONS.length} enabled):
                 </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {enabledCapabilities.map((cap) => (
-                    <span
-                      key={cap.key}
-                      className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-[#1B87E6]"
-                    >
-                      {cap.label}
-                    </span>
-                  ))}
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  {FOLDER_CAPABILITY_DEFINITIONS.map((cap) => {
+                    const isOn = capabilities ? capabilities[cap.key] : cap.defaultEnabled
+                    return (
+                      <div
+                        key={cap.key}
+                        className="flex items-center gap-2 text-xs text-gray-700"
+                      >
+                        <span
+                          className={
+                            isOn
+                              ? 'flex size-4 shrink-0 items-center justify-center rounded-full bg-green-100 text-[10px] font-bold text-green-700'
+                              : 'flex size-4 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[10px] font-bold text-gray-400'
+                          }
+                          aria-label={isOn ? 'Enabled' : 'Disabled'}
+                        >
+                          {isOn ? '✓' : '✗'}
+                        </span>
+                        <span className={isOn ? 'font-medium text-gray-900' : 'text-gray-500'}>
+                          {cap.label}
+                        </span>
+                        {cap.badge && (
+                          <span className="rounded bg-gray-100 px-1 py-0.5 text-[9px] font-semibold uppercase text-gray-500">
+                            {cap.badge}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
-                <div className="mt-3">
+                <div className="mt-3 pt-1">
                   <Link
                     href="/lifecycle/roster?tab=admin#capabilities"
                     onClick={() => onOpenChange(false)}

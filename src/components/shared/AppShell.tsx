@@ -50,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isLanding = isExLandingPath(pathname)
   const isEmployeeList = isEmployeeListPath(pathname)
   const isProjectWorkspace = /^\/lifecycle\/projects\/[^/]+/.test(pathname)
+  const isMigrationWizard = pathname.startsWith('/migration')
 
   useEffect(() => {
     setEmployeeMode(isEmployeeContext())
@@ -107,6 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             !isLanding &&
             !isEmployeeList &&
             !isProjectWorkspace &&
+            !isMigrationWizard &&
             !pathname.startsWith('/360')
           }
         >

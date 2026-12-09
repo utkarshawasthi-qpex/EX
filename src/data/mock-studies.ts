@@ -17,6 +17,9 @@ export interface Study {
 export const STUDY_FOLDERS = [
   { value: 'new-folks', label: 'New folks' },
   { value: 'ca-500', label: 'CA-500' },
+  { value: 'eng-legacy', label: 'Engineering (legacy)' },
+  { value: 'sales-legacy', label: 'Sales (legacy)' },
+  { value: 'hr-legacy', label: 'HR Admin (legacy)' },
   { value: 'all-folders', label: 'All folders' },
 ];
 

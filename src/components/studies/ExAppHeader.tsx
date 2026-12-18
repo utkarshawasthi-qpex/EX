@@ -9,13 +9,19 @@ import {
   SEEDED_HEADER_NOTIFICATIONS,
   type HeaderNotificationItem,
 } from '@/data/mock-header-notifications'
-import { MOCK_HEADER_USER } from '@/data/mock-header-user'
+import { countPendingApprovals } from '@/data/mock-approvals'
 import { STUDY_FOLDERS } from '@/data/mock-studies'
 import { getHeaderBreadcrumbs, isExLandingPath } from '@/lib/app-header'
 import { getSelectedFolderId, subscribeSelectedFolder } from '@/lib/folderContext'
 import { cn } from '@/lib/utils'
 import { useRosterStore } from '@/lib/rosterStore'
-import { getCurrentUser, type AppUser } from '@/lib/userContext'
+import {
+  clearSessionUser,
+  getCurrentUser,
+  getExRole,
+  type AppUser,
+} from '@/lib/userContext'
+import type { IWuAppHeaderAccount } from '@npm-questionpro/wick-ui-lib'
 import {
   getSurveyBuilderCrumb,
   subscribeSurveyBuilderCrumb,
@@ -88,6 +94,11 @@ export function ExAppHeader() {
   const [notifications, setNotifications] = useState<HeaderNotificationItem[]>(
     SEEDED_HEADER_NOTIFICATIONS,
   )
+  const [pendingApprovals, setPendingApprovals] = useState(0)
+
+  useEffect(() => {
+    setPendingApprovals(countPendingApprovals())
+  }, [pathname])
 
   const productMenuRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
@@ -177,11 +188,29 @@ export function ExAppHeader() {
     return false
   }
 
+  const headerUser: IWuAppHeaderAccount = {
+    profile: {
+      title: user?.name ?? 'QuestionPro Admin',
+      subtitle: getExRole(user ?? undefined) ?? user?.role ?? 'QuestionPro',
+      initials: (user?.name ?? 'UA')
+        .split(/\s+/)
+        .map((part) => part[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase(),
+      companyName: 'QuestionPro',
+    },
+    settings: [
+      {
+        canDisplay: true,
+        title: 'Account settings',
+        url: '/lifecycle/settings',
+      },
+    ],
+  }
+
   function handleLogout() {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem('pp_authed')
-      window.localStorage.removeItem('pp_impersonating')
-    }
+    clearSessionUser()
     showToast({ variant: 'success', message: 'Signed out' })
     router.push('/login')
   }
@@ -372,6 +401,20 @@ export function ExAppHeader() {
           </button>
           <WuAppHeaderHelp />
 
+          <button
+            type="button"
+            className="relative inline-flex items-center gap-1.5 rounded-full border border-white/40 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-white hover:text-[#041f49]"
+            onClick={() => router.push('/approvals')}
+            aria-label="Approvals"
+          >
+            Approvals
+            {pendingApprovals > 0 && (
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[#ffb21a] px-1 text-[10px] font-bold text-[#041f49]">
+                {pendingApprovals}
+              </span>
+            )}
+          </button>
+
           {/* Notification bell + 320px popover */}
           <div ref={notifRef} className="relative">
             <button
@@ -460,9 +503,45 @@ export function ExAppHeader() {
             )}
           </div>
 
-          <WuAppHeaderAccount user={MOCK_HEADER_USER} onLogout={handleLogout} />
+          <WuAppHeaderAccount user={headerUser} onLogout={handleLogout} />
         </section>
       </header>
+
+      {user && !user.isImpersonating && getExRole(user) && (
+        <div className="flex w-full items-center justify-between border-b border-blue-100 bg-blue-50 px-4 py-1.5 text-xs text-[#041f49]">
+          <span>
+            Signed in as <strong>{user.name}</strong>
+            <span className="mx-1.5 text-gray-400">·</span>
+            <span className="font-semibold text-[#1B87E6]">{getExRole(user)}</span>
+            {user.projectName ? (
+              <>
+                <span className="mx-1.5 text-gray-400">·</span>
+                Scope: {user.projectName}
+              </>
+            ) : user.folderName ? (
+              <>
+                <span className="mx-1.5 text-gray-400">·</span>
+                Scope: {user.folderName}
+              </>
+            ) : (
+              <>
+                <span className="mx-1.5 text-gray-400">·</span>
+                Scope: Entire account
+              </>
+            )}
+          </span>
+          <button
+            type="button"
+            className="font-medium text-[#1B87E6] hover:underline"
+            onClick={() => {
+              clearSessionUser()
+              router.push('/login')
+            }}
+          >
+            Switch role
+          </button>
+        </div>
+      )}
 
       {user?.isImpersonating && (
         <div className="flex w-full items-center justify-between bg-amber-500 px-4 py-2 text-sm text-white">

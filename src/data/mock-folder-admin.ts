@@ -228,7 +228,115 @@ export const SEEDED_AUDIT_LOG: AuditLogEntry[] = [
     action: 'Updated Folder capabilities',
     target: 'New folks',
   },
+  {
+    id: 'aud_6',
+    timestamp: 'Dec 11, 2026 08:42',
+    actor: 'Hannah Lee',
+    action: 'Approved survey',
+    target: 'Q4 Engagement Pulse — Engineering Pulse',
+  },
+  {
+    id: 'aud_7',
+    timestamp: 'Dec 10, 2026 16:18',
+    actor: 'Priya Nair',
+    action: 'Submitted survey for approval',
+    target: 'New hire 90-day check-in — Engineering Pulse',
+  },
+  {
+    id: 'aud_8',
+    timestamp: 'Dec 10, 2026 11:05',
+    actor: 'Hannah Lee',
+    action: 'Requested changes on survey',
+    target: 'Manager effectiveness pulse — Sales Pulse',
+  },
+  {
+    id: 'aud_9',
+    timestamp: 'Dec 9, 2026 15:30',
+    actor: 'Hannah Lee',
+    action: 'Recorded approval decision',
+    target: 'All-hands eNPS — All-hands Engagement',
+  },
 ]
+
+export type FolderTemplateCategory =
+  | 'Engagement'
+  | 'Lifecycle'
+  | 'Pulse'
+  | 'Exit'
+  | 'Onboarding'
+  | 'Custom'
+
+export type TemplateQuestionCategory = {
+  id: string
+  name: string
+  description: string
+}
+
+export type FolderTemplateDraft = {
+  name: string
+  description: string
+  category: FolderTemplateCategory
+  icon: string
+  questionCategories: TemplateQuestionCategory[]
+  estCompletionMinutes: 5 | 10 | 15 | 20 | 30
+  languages: string[]
+  allProjects: boolean
+  projectIds: string[]
+  allowProjectAdminRequestAccess: boolean
+}
+
+export function defaultFolderTemplateDraft(
+  partial?: Partial<FolderTemplateDraft>,
+): FolderTemplateDraft {
+  return {
+    name: partial?.name ?? '',
+    description: partial?.description ?? '',
+    category: partial?.category ?? 'Engagement',
+    icon: partial?.icon ?? 'wm-assignment',
+    questionCategories: partial?.questionCategories ?? [],
+    estCompletionMinutes: partial?.estCompletionMinutes ?? 10,
+    languages: partial?.languages ?? ['English'],
+    allProjects: partial?.allProjects ?? true,
+    projectIds: partial?.projectIds ?? [],
+    allowProjectAdminRequestAccess: partial?.allowProjectAdminRequestAccess ?? true,
+  }
+}
+
+const TEMPLATE_DETAILS_KEY = 'ex_folder_template_details_v1'
+const ADMIN_TEMPLATES_KEY = 'ex_folder_admin_templates_v1'
+
+export function loadAdminTemplates(): FolderTemplateAdminRow[] {
+  if (typeof window === 'undefined') return [...SEEDED_ADMIN_TEMPLATES]
+  try {
+    const raw = window.localStorage.getItem(ADMIN_TEMPLATES_KEY)
+    if (!raw) return [...SEEDED_ADMIN_TEMPLATES]
+    const parsed = JSON.parse(raw) as FolderTemplateAdminRow[]
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...SEEDED_ADMIN_TEMPLATES]
+  } catch {
+    return [...SEEDED_ADMIN_TEMPLATES]
+  }
+}
+
+export function saveAdminTemplates(rows: FolderTemplateAdminRow[]): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(ADMIN_TEMPLATES_KEY, JSON.stringify(rows))
+}
+
+export function loadTemplateDetails(): Record<string, FolderTemplateDraft> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(TEMPLATE_DETAILS_KEY)
+    if (!raw) return {}
+    return JSON.parse(raw) as Record<string, FolderTemplateDraft>
+  } catch {
+    return {}
+  }
+}
+
+export function saveTemplateDetails(details: Record<string, FolderTemplateDraft>): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(TEMPLATE_DETAILS_KEY, JSON.stringify(details))
+}
 
 const CAPABILITIES_KEY = 'ex_folder_capabilities_v1'
 const FOLDER_ADMINS_KEY = 'ex_folder_admins_v1'

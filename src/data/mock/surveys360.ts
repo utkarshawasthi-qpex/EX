@@ -1,7 +1,15 @@
 import type { ID } from '@/types'
 
 export type Survey360Source = 'custom' | 'template'
-export type Survey360Status = 'draft' | 'active' | 'closed' | 'archived'
+export type Survey360Status =
+  | 'draft'
+  | 'pending_approval'
+  | 'changes_requested'
+  | 'approved'
+  | 'scheduled'
+  | 'active'
+  | 'closed'
+  | 'archived'
 
 export type Survey360Question = {
   id: ID
@@ -240,7 +248,7 @@ export const mockSurveys360: Survey360[] = [
     id: 'surv360_newhire_90',
     title: 'New hire 90-day',
     source: 'template',
-    status: 'draft',
+    status: 'changes_requested',
     framework: 'Onboarding',
     subjectCount: 12,
     evaluatorCount: 48,
@@ -255,6 +263,26 @@ export const mockSurveys360: Survey360[] = [
     mediaFiles: [],
     createdAt: '2025-07-01T10:00:00.000Z',
     updatedAt: '2025-07-01T10:00:00.000Z',
+  },
+  {
+    id: 'surv360_review_7',
+    title: '360 Review - 7',
+    source: 'custom',
+    status: 'pending_approval',
+    framework: 'Custom',
+    subjectCount: 7,
+    evaluatorCount: 42,
+    sections: [createInclusiveLeadershipSection()],
+    themeColor: '#1B87E6',
+    font: 'Fira Sans',
+    displaySettings: { ...DEFAULT_DISPLAY_SETTINGS },
+    defaultRelationships: ['Manager'],
+    customRelationships: ['Peer'],
+    languages: ['English'],
+    defaultLanguage: 'English',
+    mediaFiles: [],
+    createdAt: '2026-12-08T10:00:00.000Z',
+    updatedAt: '2026-12-08T10:00:00.000Z',
   },
 ]
 

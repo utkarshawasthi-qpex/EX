@@ -5,15 +5,20 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import {
+  ApprovalStatusPanel,
+  ApprovalStatusPanelShell,
+} from '@/components/approvals/ApprovalStatusPanel'
+import {
   LifecycleSurveyBuilderChrome,
   type SurveyBuilderMainTab,
   type SurveyBuilderWorkspaceTab,
 } from '@/components/modules/lifecycle/LifecycleSurveyBuilderChrome'
 import { LifecycleSurveyWorkspaceCanvas } from '@/components/modules/lifecycle/LifecycleSurveyWorkspaceCanvas'
 import { StudyDistributionPage } from '@/components/studies/StudyDistributionPage'
-import { getSurveyById } from '@/lib/mockDb'
+import { getProjectById } from '@/data/mock-projects'
+import { getSurveyById, upsertSurveyOverride } from '@/lib/mockDb'
 import { setSurveyBuilderCrumb } from '@/lib/surveyBuilderCrumb'
-import type { LifecycleSurvey } from '@/types'
+import type { ApprovalMeta, LifecycleSurvey, SurveyStatus } from '@/types'
 
 const WuText = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuText })),
@@ -39,6 +44,16 @@ function emptySurvey(id: string, title: string): LifecycleSurvey {
     createdAt: now,
     updatedAt: now,
     createdBy: 'emp_017',
+    projectId: 'proj_engineering_pulse',
+    approval: {
+      requireApproval: true,
+      approverName: 'Hannah Lee',
+      projectId: 'proj_engineering_pulse',
+      projectName: 'Engineering Pulse',
+      folderId: 'new-folks',
+      folderName: 'New folks',
+      itemKind: 'survey',
+    },
   }
 }
 
@@ -87,6 +102,13 @@ export default function LifecycleSurveyEditPage() {
     showToast({ variant: 'success', message: 'Section added' })
   }
 
+  function handleApprovalChange(next: SurveyStatus, approval?: ApprovalMeta) {
+    if (!survey) return
+    const updated = { ...survey, status: next, approval: approval ?? survey.approval }
+    setSurvey(updated)
+    upsertSurveyOverride(survey.id, { status: next, approval: updated.approval })
+  }
+
   if (!survey) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
@@ -103,6 +125,12 @@ export default function LifecycleSurveyEditPage() {
     }
     setMainTab(tab)
   }
+
+  const project = survey.projectId ? getProjectById(survey.projectId) : undefined
+  const requireApproval =
+    survey.approval?.requireApproval ?? project?.policy.requireApproval ?? true
+
+  const showApprovalRail = mainTab === 'edit' && workspaceTab === 'workspace'
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gray-100">
@@ -135,7 +163,25 @@ export default function LifecycleSurveyEditPage() {
             initialSubTab={searchParams.get('section') === 'headcount' ? 'collectorForms' : 'send'}
           />
         ) : mainTab === 'edit' && workspaceTab === 'workspace' ? (
-          <LifecycleSurveyWorkspaceCanvas survey={survey} onChange={setSurvey} />
+          showApprovalRail ? (
+            <ApprovalStatusPanelShell
+              panel={
+                <ApprovalStatusPanel
+                  itemId={survey.id}
+                  itemName={survey.title}
+                  itemKind="survey"
+                  status={survey.status}
+                  approval={survey.approval}
+                  requireApproval={requireApproval}
+                  onStatusChange={handleApprovalChange}
+                />
+              }
+            >
+              <LifecycleSurveyWorkspaceCanvas survey={survey} onChange={setSurvey} />
+            </ApprovalStatusPanelShell>
+          ) : (
+            <LifecycleSurveyWorkspaceCanvas survey={survey} onChange={setSurvey} />
+          )
         ) : (
           <div className="flex flex-col items-center justify-center px-6 py-24 text-center">
             <WuText size="sm" as="p" className="max-w-md text-gray-500">

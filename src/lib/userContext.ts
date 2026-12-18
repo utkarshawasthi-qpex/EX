@@ -1,22 +1,36 @@
 import { mockEmployees } from '@/data/mock/employees'
+import type { DemoAccount, ExAdminRole } from '@/data/mock-demo-accounts'
+import { DEMO_ACCOUNTS } from '@/data/mock-demo-accounts'
+
+export type AppUserRole = 'hr_admin' | 'manager' | 'employee' | ExAdminRole
 
 export type AppUser = {
   id: string
   name: string
   email: string
-  role: 'hr_admin' | 'manager' | 'employee'
+  role: AppUserRole
   department?: string
   location?: string
   jobLevel?: string
   isImpersonating?: boolean
   originalAdminName?: string
+  /** EX architecture scope */
+  exRole?: ExAdminRole
+  folderId?: string
+  folderName?: string
+  projectId?: string
+  projectName?: string
 }
 
+const SESSION_KEY = 'ex_session_user'
+const AUTH_KEY = 'pp_authed'
+
 const DEFAULT_ADMIN: AppUser = {
-  id: 'emp_001',
-  name: 'Sarah Johnson',
-  email: 'sarah.johnson@questionpro.com',
-  role: 'hr_admin',
+  id: 'adm_acc_1',
+  name: 'Utkarsh Awasthi',
+  email: 'utkarsh.awasthi@questionpro.com',
+  role: 'Account Admin',
+  exRole: 'Account Admin',
   isImpersonating: false,
 }
 
@@ -41,36 +55,122 @@ function enrichUser(base: Omit<AppUser, 'department' | 'location' | 'jobLevel'>)
   }
 }
 
+export function demoAccountToUser(account: DemoAccount): AppUser {
+  return enrichUser({
+    id: account.id,
+    name: account.name,
+    email: account.email,
+    role: account.role,
+    exRole: account.role,
+    folderId: account.folderId,
+    folderName: account.folderName,
+    projectId: account.projectId,
+    projectName: account.projectName,
+    isImpersonating: false,
+  })
+}
+
+export function setSessionUser(user: AppUser): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(AUTH_KEY, 'true')
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify(user))
+  window.localStorage.removeItem('pp_impersonating')
+}
+
+export function clearSessionUser(): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.removeItem(AUTH_KEY)
+  window.localStorage.removeItem(SESSION_KEY)
+  window.localStorage.removeItem('pp_impersonating')
+}
+
+function readSessionUser(): AppUser | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as AppUser
+    if (!parsed?.email || !parsed?.role) return null
+    return enrichUser(parsed)
+  } catch {
+    return null
+  }
+}
+
 export function getCurrentUser(): AppUser {
   if (typeof window === 'undefined') {
     return enrichUser(DEFAULT_ADMIN)
   }
 
-  const impersonating =
-    typeof window !== 'undefined' ? window.localStorage.getItem('pp_impersonating') : null
+  const impersonating = window.localStorage.getItem('pp_impersonating')
   if (impersonating) {
     const emp = JSON.parse(impersonating) as {
       id: string
       name: string
       email: string
-      role?: AppUser['role']
+      role?: AppUserRole
     }
+    const session = readSessionUser()
     return enrichUser({
       id: emp.id,
       name: emp.name,
       email: emp.email,
       role: emp.role || 'employee',
       isImpersonating: true,
-      originalAdminName: 'Sarah Johnson',
+      originalAdminName: session?.name ?? DEFAULT_ADMIN.name,
     })
+  }
+
+  const session = readSessionUser()
+  if (session) return session
+
+  // Fallback: seed Account Admin if already authed from an older session
+  if (window.localStorage.getItem(AUTH_KEY) === 'true') {
+    return enrichUser(DEFAULT_ADMIN)
   }
 
   return enrichUser(DEFAULT_ADMIN)
 }
 
+export function getExRole(user: AppUser = getCurrentUser()): ExAdminRole | null {
+  if (user.exRole) return user.exRole
+  if (
+    user.role === 'Account Admin' ||
+    user.role === 'Folder Admin' ||
+    user.role === 'Project Admin'
+  ) {
+    return user.role
+  }
+  if (user.role === 'hr_admin') return 'Account Admin'
+  return null
+}
+
+export function isAccountAdmin(user: AppUser = getCurrentUser()): boolean {
+  return getExRole(user) === 'Account Admin' && !user.isImpersonating
+}
+
+export function isFolderAdmin(user: AppUser = getCurrentUser()): boolean {
+  return getExRole(user) === 'Folder Admin' && !user.isImpersonating
+}
+
+export function isProjectAdmin(user: AppUser = getCurrentUser()): boolean {
+  return getExRole(user) === 'Project Admin' && !user.isImpersonating
+}
+
+export function canManageFolder(user: AppUser = getCurrentUser()): boolean {
+  const role = getExRole(user)
+  return (role === 'Account Admin' || role === 'Folder Admin') && !user.isImpersonating
+}
+
+export function canAccessAdminTab(user: AppUser = getCurrentUser()): boolean {
+  return canManageFolder(user)
+}
+
 export function isAdminContext(): boolean {
   const user = getCurrentUser()
-  return user.role === 'hr_admin' && !user.isImpersonating
+  if (user.isImpersonating) return false
+  const role = getExRole(user)
+  return role === 'Account Admin' || role === 'Folder Admin' || user.role === 'hr_admin'
 }
 
 export function isEmployeeContext(): boolean {
@@ -90,4 +190,8 @@ export function isManagerUser(user: AppUser): boolean {
   if (hasDirectReports) return true
 
   return employee.jobTitle.toLowerCase().includes('manager')
+}
+
+export function getDefaultDemoAccount(): DemoAccount {
+  return DEMO_ACCOUNTS[0]
 }

@@ -24,6 +24,7 @@ import { getVisibleCustomFields, type DirectoryCustomField } from '@/data/mock-c
 import { useRosterStore } from '@/lib/rosterStore'
 import { useExAgentCommand } from '@/lib/useExAgentCommand'
 import type { ExAgentCommand } from '@/lib/exAgent'
+import { canAccessAdminTab } from '@/lib/userContext'
 import {
   employeeMatchesFilterGroups,
   type EmployeeFilterGroup,
@@ -819,7 +820,7 @@ export function ManageEmployeeListPage() {
     <div className="flex min-h-full flex-col bg-white">
       <div className="border-b border-gray-200 px-6">
         <div className="flex gap-6">
-          {PRIMARY_TABS.map((tab) => (
+          {PRIMARY_TABS.filter((tab) => tab !== 'Admin' || canAccessAdminTab()).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -838,7 +839,20 @@ export function ManageEmployeeListPage() {
       </div>
 
       {primaryTab === 'Admin' ? (
-        <FolderAdminTab />
+        canAccessAdminTab() ? (
+          <FolderAdminTab />
+        ) : (
+          <EmptyState
+            icon="wm-lock"
+            title="Admin is for Folder and Account Admins"
+            description="Project Admins work inside their assigned Project and cannot open folder Admin."
+            action={
+              <WuButton variant="secondary" onClick={() => setPrimaryTab('Employees')}>
+                Back to Employees
+              </WuButton>
+            }
+          />
+        )
       ) : primaryTab === 'Integrations' ? (
         <EmployeeIntegrationsPage />
       ) : (

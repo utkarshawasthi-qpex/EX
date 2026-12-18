@@ -101,18 +101,33 @@ function TypeChip({ type }: { type: SurveyType }) {
 }
 
 function StatusChip({ status }: { status: SurveyStatus }) {
-  const chipStyles = {
-    active: { variant: 'primary', color: 'success' },
+  // Lazy import avoided — use shared badge via inline styles matching ApprovalStatusBadge labels
+  const labels: Partial<Record<SurveyStatus, string>> = {
+    draft: 'Draft',
+    pending_approval: 'Pending approval',
+    changes_requested: 'Changes requested',
+    approved: 'Approved',
+    scheduled: 'Scheduled',
+    active: 'Active',
+    paused: 'Paused',
+    closed: 'Closed',
+    archived: 'Archived',
+  }
+  const tones: Partial<Record<SurveyStatus, ChipStyle>> = {
     draft: { variant: 'secondary' },
+    pending_approval: { variant: 'primary', color: 'warning' },
+    changes_requested: { variant: 'primary', color: 'warning' },
+    approved: { variant: 'primary', color: 'success' },
+    scheduled: { variant: 'primary' },
+    active: { variant: 'primary', color: 'success' },
     paused: { variant: 'primary', color: 'warning' },
-    closed: { variant: 'primary', color: 'success' },
+    closed: { variant: 'secondary' },
     archived: { variant: 'secondary' },
-  } satisfies Record<SurveyStatus, ChipStyle>
-  const chipProps = chipStyles[status]
+  }
 
   return (
-    <WuChip size="sm" shape="rounded" {...chipProps}>
-      {status}
+    <WuChip size="sm" shape="rounded" {...(tones[status] ?? { variant: 'secondary' })}>
+      {labels[status] ?? status}
     </WuChip>
   )
 }

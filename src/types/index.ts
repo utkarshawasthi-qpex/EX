@@ -52,7 +52,32 @@ export type EmployeeGroup = {
 
 export type SurveyType = 'lifecycle' | '360' | 'pulse' | 'engagement' | 'exit' | 'onboarding'
 
-export type SurveyStatus = 'draft' | 'active' | 'paused' | 'closed' | 'archived'
+export type SurveyStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'changes_requested'
+  | 'approved'
+  | 'scheduled'
+  | 'active'
+  | 'paused'
+  | 'closed'
+  | 'archived'
+
+export type ApprovalMeta = {
+  requireApproval: boolean
+  approverName: string
+  approverEmail?: string
+  submittedAt?: string
+  submitterName?: string
+  submitterNote?: string
+  decidedAt?: string
+  changeRequestNote?: string
+  projectId?: string
+  projectName?: string
+  folderId?: string
+  folderName?: string
+  itemKind?: 'survey' | '360'
+}
 
 export type QuestionType = 'rating_scale' | 'multiple_choice' | 'open_text' | 'enps' | 'yes_no'
 
@@ -116,6 +141,8 @@ export type LifecycleSurvey = {
   createdBy: ID
   responseCount: number
   responseRate?: number        // 0–100
+  approval?: ApprovalMeta
+  projectId?: ID
 }
 
 export type SurveyTemplate = {
@@ -699,9 +726,16 @@ export type PublicShareLink = {
 
 export function getDashboardCapabilities(
   dashboard: Dashboard,
-  user: { email: string; role: 'hr_admin' | 'manager' | 'employee' },
+  user: {
+    email: string
+    role: 'hr_admin' | 'manager' | 'employee' | 'Account Admin' | 'Folder Admin' | 'Project Admin'
+  },
 ): ViewerCapabilities {
-  const isOwner = dashboard.authorEmail === user.email || user.role === 'hr_admin'
+  const isOwner =
+    dashboard.authorEmail === user.email ||
+    user.role === 'hr_admin' ||
+    user.role === 'Account Admin' ||
+    user.role === 'Folder Admin'
 
   return {
     canEdit: isOwner,

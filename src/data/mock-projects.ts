@@ -9,6 +9,53 @@ export type ProjectAuthoringMode =
 /** Who the project owner can send surveys to. */
 export type ProjectSendAudience = 'all_folder' | 'project_cohort' | 'selected_segments'
 
+export type ProjectSurveyBreakdown = {
+  active: number
+  draft: number
+  pending: number
+  closed?: number
+}
+
+const OWNER_DEPARTMENT_BY_NAME: Record<string, string> = {
+  'Priya Nair': 'Engineering',
+  'Ethan Wilson': 'Sales',
+  'Hannah Lee': 'People & HR',
+  'Nora Scott': 'Operations',
+  'Rajesh Kumar': 'Sales',
+  'Vikram Shah': 'HR',
+}
+
+export function formatProjectOwnerDisplay(project: Project): string {
+  const title = project.ownerTitle ?? OWNER_DEPARTMENT_BY_NAME[project.owner]
+  if (!title || project.owner === '—') return project.owner
+  return `${project.owner} · ${title}`
+}
+
+export function formatProjectCohortLabel(project: Project): string {
+  if (project.cohortLabel) return project.cohortLabel
+  if (project.isDefaultLegacy) return 'Varies per survey'
+  return '—'
+}
+
+export function formatProjectLatestActivity(project: Project): string {
+  if (project.latestActivity) return project.latestActivity
+  if (project.isDefaultLegacy) return 'Pre-refactor'
+  return '—'
+}
+
+export function formatSurveyBreakdownSummary(project: Project): string {
+  const total = project.surveyCount ?? 0
+  const breakdown = project.surveyBreakdown
+  if (!breakdown) return String(total)
+  const parts: string[] = []
+  if (breakdown.active > 0) parts.push(`${breakdown.active} active`)
+  if (breakdown.draft > 0) parts.push(`${breakdown.draft} draft`)
+  if (breakdown.pending > 0) parts.push(`${breakdown.pending} pending`)
+  if (breakdown.closed && breakdown.closed > 0) parts.push(`${breakdown.closed} closed`)
+  if (parts.length === 0) return String(total)
+  return `${total} (${parts.join(', ')})`
+}
+
 export type ProjectPolicy = {
   ownerEmployeeId: string
   ownerName: string
@@ -38,6 +85,10 @@ export interface Project {
   tags: string[]
   folderId: string
   surveyCount?: number
+  surveyBreakdown?: ProjectSurveyBreakdown
+  cohortLabel?: string
+  latestActivity?: string
+  ownerTitle?: string
   isDefaultLegacy?: boolean
   createdLabel?: string
   policy: ProjectPolicy
@@ -89,6 +140,9 @@ export const DEFAULT_LEGACY_PROJECT: Project = {
   tags: ['legacy'],
   folderId: 'new-folks',
   surveyCount: 24,
+  surveyBreakdown: { active: 18, draft: 4, pending: 2 },
+  cohortLabel: 'Varies per survey',
+  latestActivity: 'Pre-refactor',
   isDefaultLegacy: true,
   policy: defaultProjectPolicy({
     ownerEmployeeId: 'emp_017',
@@ -116,6 +170,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['engineering', 'pulse'],
     folderId: 'new-folks',
     surveyCount: 4,
+    surveyBreakdown: { active: 2, draft: 1, pending: 1 },
+    cohortLabel: '120 / 120 employees',
+    latestActivity: '2 pending approval',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_003',
       ownerName: 'Priya Nair',
@@ -144,6 +201,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['sales'],
     folderId: 'new-folks',
     surveyCount: 2,
+    surveyBreakdown: { active: 1, draft: 0, pending: 1 },
+    cohortLabel: '38 sales reps',
+    latestActivity: 'Last send: 3 days ago',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_013',
       ownerName: 'Ethan Wilson',
@@ -168,6 +228,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['company-wide'],
     folderId: 'new-folks',
     surveyCount: 1,
+    surveyBreakdown: { active: 1, draft: 0, pending: 0 },
+    cohortLabel: '120 / 120 employees',
+    latestActivity: 'Response rate 76%',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_017',
       ownerName: 'Hannah Lee',
@@ -200,6 +263,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['ops'],
     folderId: 'ca-500',
     surveyCount: 1,
+    surveyBreakdown: { active: 0, draft: 1, pending: 0 },
+    cohortLabel: '145 CA-500 employees',
+    latestActivity: 'Draft survey awaiting owner',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_023',
       ownerName: 'Nora Scott',
@@ -226,6 +292,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['engineering', 'legacy'],
     folderId: 'eng-legacy',
     surveyCount: 3,
+    surveyBreakdown: { active: 2, draft: 0, pending: 0, closed: 1 },
+    cohortLabel: '420 engineers',
+    latestActivity: 'Last send: 12 days ago',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_003',
       ownerName: 'Priya Nair',
@@ -251,6 +320,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['sales', 'legacy'],
     folderId: 'sales-legacy',
     surveyCount: 2,
+    surveyBreakdown: { active: 1, draft: 1, pending: 0 },
+    cohortLabel: '180 sales',
+    latestActivity: 'Response rate 62%',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_013',
       ownerName: 'Rajesh Kumar',
@@ -276,6 +348,9 @@ export const MOCK_PROJECTS: Project[] = [
     tags: ['company-wide', 'legacy'],
     folderId: 'hr-legacy',
     surveyCount: 1,
+    surveyBreakdown: { active: 1, draft: 0, pending: 0 },
+    cohortLabel: '2,500 employees',
+    latestActivity: 'Last send: 45 days ago',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_017',
       ownerName: 'Vikram Shah',

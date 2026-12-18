@@ -9,7 +9,7 @@ import { ExAgent } from '@/components/ex-agent/ExAgent'
 import { AnalyticsPortalShell } from '@/components/shared/AnalyticsPortalShell'
 import { LifecycleSidebar } from '@/components/shared/LifecycleSidebar'
 import { isEmployeeListPath, isExLandingPath } from '@/lib/app-header'
-import { isEmployeeContext } from '@/lib/userContext'
+import { getCurrentUser, isEmployeeContext, isProjectAdmin } from '@/lib/userContext'
 
 const WuToast = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuToast })),
@@ -51,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isEmployeeList = isEmployeeListPath(pathname)
   const isProjectWorkspace = /^\/lifecycle\/projects\/[^/]+/.test(pathname)
   const isMigrationWizard = pathname.startsWith('/migration')
+  const isApprovalsInbox = pathname.startsWith('/approvals')
 
   useEffect(() => {
     setEmployeeMode(isEmployeeContext())
@@ -61,6 +62,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace('/lifecycle/analytics')
     }
   }, [employeeMode, isPublicShare, pathname, router])
+
+  useEffect(() => {
+    // Project Admins stay inside their assigned project workspace.
+    if (pathname === '/login' || isPublicShare) return
+    const user = getCurrentUser()
+    if (!isProjectAdmin(user) || !user.projectId) return
+    const allowed =
+      pathname.startsWith(`/lifecycle/projects/${user.projectId}`) ||
+      pathname.startsWith('/lifecycle/surveys/')
+    if (!allowed) {
+      router.replace(`/lifecycle/projects/${user.projectId}`)
+    }
+  }, [pathname, router, isPublicShare])
 
   // Public share links are chrome-free so recipients see only the dashboard.
   if (pathname === '/login' || isPublicShare) {
@@ -109,6 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             !isEmployeeList &&
             !isProjectWorkspace &&
             !isMigrationWizard &&
+            !isApprovalsInbox &&
             !pathname.startsWith('/360')
           }
         >

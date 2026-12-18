@@ -3,27 +3,45 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { format } from 'date-fns'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import {
   DEFAULT_FOLDER_CAPABILITIES,
+  defaultFolderTemplateDraft,
   FOLDER_CAPABILITY_DEFINITIONS,
+  loadAdminTemplates,
   loadFolderAdmins,
   loadFolderCapabilities,
   loadProjectAdmins,
+  loadTemplateDetails,
+  saveAdminTemplates,
   saveFolderAdmins,
   saveFolderCapabilities,
   saveProjectAdmins,
+  saveTemplateDetails,
   SEEDED_ACCOUNT_ADMINS,
-  SEEDED_ADMIN_TEMPLATES,
   SEEDED_AUDIT_LOG,
   type AdminUserEntry,
   type FolderCapabilitiesState,
   type FolderCapabilityKey,
   type FolderTemplateAdminRow,
+  type FolderTemplateDraft,
 } from '@/data/mock-folder-admin'
+import { FOLDER_APPROVAL_STATS } from '@/data/mock-approvals'
+import {
+  loadFolderEmailTemplates,
+  saveFolderEmailTemplates,
+  type FolderEmailTemplateRow,
+} from '@/data/mock-email-templates'
 import { MOCK_PROJECTS } from '@/data/mock-projects'
 import { STUDY_FOLDERS } from '@/data/mock-studies'
+import { FolderTemplateDrawer } from '@/components/templates/FolderTemplateDrawer'
+import {
+  defaultEmailTemplateDraft,
+  EmailTemplateDrawer,
+  type EmailTemplateDraft,
+} from '@/components/templates/EmailTemplateDrawer'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuButton })),
@@ -77,9 +95,13 @@ const ROLE_OPTIONS: { value: InviteModalRole; label: string }[] = [
   { value: 'Project Admin', label: 'Project Admin' },
 ]
 
+const ADMIN_FOLDER_ID = 'new-folks'
+const ADMIN_FOLDER_LABEL =
+  STUDY_FOLDERS.find((f) => f.value === ADMIN_FOLDER_ID)?.label ?? 'New folks'
+
 const FOLDER_OPTIONS = STUDY_FOLDERS.filter((f) => f.value !== 'all-folders')
 
-const PROJECT_OPTIONS = MOCK_PROJECTS.filter((p) => p.folderId === 'new-folks').map((p) => ({
+const PROJECT_OPTIONS = MOCK_PROJECTS.filter((p) => p.folderId === ADMIN_FOLDER_ID).map((p) => ({
   value: p.id,
   label: p.name.length > 48 ? `${p.name.slice(0, 48)}…` : p.name,
   fullName: p.name,
@@ -120,18 +142,36 @@ export function FolderAdminTab() {
   const [inviteNote, setInviteNote] = useState('')
   const [inviteSubmitting, setInviteSubmitting] = useState(false)
 
-  // Section C: Templates
-  const [templates, setTemplates] = useState<FolderTemplateAdminRow[]>(SEEDED_ADMIN_TEMPLATES)
-  const [templateModalOpen, setTemplateModalOpen] = useState(false)
+  // Section C: Survey templates
+  const [templates, setTemplates] = useState<FolderTemplateAdminRow[]>(() => loadAdminTemplates())
+  const [templateDetails, setTemplateDetails] = useState<Record<string, FolderTemplateDraft>>(() =>
+    loadTemplateDetails(),
+  )
+  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false)
+  const [templateDrawerMode, setTemplateDrawerMode] = useState<'create' | 'edit'>('create')
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null)
-  const [templateName, setTemplateName] = useState('')
-  const [templateDesc, setTemplateDesc] = useState('')
-  const [templateSaving, setTemplateSaving] = useState(false)
+
+  // Email templates
+  const [emailTemplates, setEmailTemplates] = useState<FolderEmailTemplateRow[]>(() =>
+    loadFolderEmailTemplates(),
+  )
+  const [emailDrawerOpen, setEmailDrawerOpen] = useState(false)
+  const [emailDrawerMode, setEmailDrawerMode] = useState<'create' | 'edit'>('create')
+  const [editingEmailTemplateId, setEditingEmailTemplateId] = useState<string | null>(null)
+  const [deleteSurveyTemplate, setDeleteSurveyTemplate] = useState<FolderTemplateAdminRow | null>(
+    null,
+  )
+  const [deleteEmailTemplate, setDeleteEmailTemplate] = useState<FolderEmailTemplateRow | null>(
+    null,
+  )
 
   useEffect(() => {
     setCapabilities(loadFolderCapabilities())
     setFolderAdmins(loadFolderAdmins())
     setProjectAdmins(loadProjectAdmins())
+    setTemplates(loadAdminTemplates())
+    setTemplateDetails(loadTemplateDetails())
+    setEmailTemplates(loadFolderEmailTemplates())
   }, [])
 
   function handleToggleCapability(key: FolderCapabilityKey, enabled: boolean, label: string) {
@@ -193,75 +233,214 @@ export function FolderAdminTab() {
     }, 200)
   }
 
-  function openCreateTemplateModal() {
+  const editingTemplateDraft = useMemo(() => {
+    if (!templateDrawerOpen || templateDrawerMode !== 'edit' || !editingTemplateId) return undefined
+    const row = templates.find((t) => t.id === editingTemplateId)
+    return defaultFolderTemplateDraft({
+      ...templateDetails[editingTemplateId],
+      name: row?.name ?? '',
+      description: row?.description ?? '',
+    })
+  }, [
+    templateDrawerOpen,
+    templateDrawerMode,
+    editingTemplateId,
+    templateDetails,
+    templates,
+  ])
+
+  const editingEmailDraft = useMemo(() => {
+    if (!emailDrawerOpen || emailDrawerMode !== 'edit' || !editingEmailTemplateId) return undefined
+    return defaultEmailTemplateDraft(
+      emailTemplates.find((row) => row.id === editingEmailTemplateId),
+    )
+  }, [emailDrawerOpen, emailDrawerMode, editingEmailTemplateId, emailTemplates])
+
+  function openCreateTemplateDrawer() {
+    setTemplateDrawerMode('create')
     setEditingTemplateId(null)
-    setTemplateName('')
-    setTemplateDesc('')
-    setTemplateModalOpen(true)
+    setTemplateDrawerOpen(true)
   }
 
-  function openEditTemplateModal(tpl: FolderTemplateAdminRow) {
+  function openEditTemplateDrawer(tpl: FolderTemplateAdminRow) {
+    setTemplateDrawerMode('edit')
     setEditingTemplateId(tpl.id)
-    setTemplateName(tpl.name)
-    setTemplateDesc(tpl.description)
-    setTemplateModalOpen(true)
+    setTemplateDrawerOpen(true)
   }
 
-  function handleSaveTemplate() {
-    const name = templateName.trim()
-    if (!name) {
-      showToast({ variant: 'error', message: 'Template name is required.' })
-      return
-    }
-    setTemplateSaving(true)
-    window.setTimeout(() => {
-      const today = format(new Date(), 'MMM d, yyyy')
-      if (editingTemplateId) {
-        setTemplates((current) =>
-          current.map((item) =>
-            item.id === editingTemplateId
-              ? { ...item, name, description: templateDesc.trim(), lastUpdated: today }
-              : item,
-          ),
-        )
-        showToast({ variant: 'success', message: `Template “${name}” updated` })
-      } else {
-        const created: FolderTemplateAdminRow = {
-          id: `ftpl_${Date.now()}`,
-          folderId: 'new-folks',
-          name,
-          description: templateDesc.trim() || 'Folder survey template.',
-          projectsUsing: 0,
-          lastUpdated: today,
-        }
-        setTemplates((current) => [created, ...current])
-        showToast({ variant: 'success', message: `Template “${name}” created` })
+  function persistTemplates(next: FolderTemplateAdminRow[]) {
+    setTemplates(next)
+    saveAdminTemplates(next)
+  }
+
+  function handleSaveSurveyTemplate(draft: FolderTemplateDraft) {
+    const today = format(new Date(), 'MMM d, yyyy')
+    const name = draft.name.trim()
+    if (templateDrawerMode === 'edit' && editingTemplateId) {
+      const nextRows = templates.map((item) =>
+        item.id === editingTemplateId
+          ? { ...item, name, description: draft.description.trim() || item.description, lastUpdated: today }
+          : item,
+      )
+      const nextDetails = { ...templateDetails, [editingTemplateId]: draft }
+      persistTemplates(nextRows)
+      setTemplateDetails(nextDetails)
+      saveTemplateDetails(nextDetails)
+      showToast({ variant: 'success', message: `Template “${name}” updated` })
+    } else {
+      const id = `ftpl_${Date.now()}`
+      const created: FolderTemplateAdminRow = {
+        id,
+        folderId: ADMIN_FOLDER_ID,
+        name,
+        description: draft.description.trim() || 'Folder survey template.',
+        projectsUsing: 0,
+        lastUpdated: today,
       }
-      setTemplateSaving(false)
-      setTemplateModalOpen(false)
-    }, 200)
+      const nextDetails = { ...templateDetails, [id]: draft }
+      persistTemplates([created, ...templates])
+      setTemplateDetails(nextDetails)
+      saveTemplateDetails(nextDetails)
+      showToast({ variant: 'success', message: `Template “${name}” created` })
+    }
+    setTemplateDrawerOpen(false)
   }
 
   function handleDuplicateTemplate(tpl: FolderTemplateAdminRow) {
     const today = format(new Date(), 'MMM d, yyyy')
+    const newId = `ftpl_${Date.now()}`
     const copy: FolderTemplateAdminRow = {
       ...tpl,
-      id: `ftpl_${Date.now()}`,
+      id: newId,
       name: `${tpl.name} (Copy)`,
       projectsUsing: 0,
       lastUpdated: today,
     }
-    setTemplates((current) => [copy, ...current])
+    const sourceDetail = templateDetails[tpl.id]
+    const nextDetails = sourceDetail
+      ? { ...templateDetails, [newId]: { ...sourceDetail, name: copy.name } }
+      : templateDetails
+    persistTemplates([copy, ...templates])
+    setTemplateDetails(nextDetails)
+    saveTemplateDetails(nextDetails)
     showToast({ variant: 'success', message: `Duplicated “${tpl.name}”` })
   }
 
-  function handleDeleteTemplate(tpl: FolderTemplateAdminRow) {
-    setTemplates((current) => current.filter((item) => item.id !== tpl.id))
+  function confirmDeleteSurveyTemplate() {
+    const tpl = deleteSurveyTemplate
+    if (!tpl) return
+    const nextDetails = { ...templateDetails }
+    delete nextDetails[tpl.id]
+    persistTemplates(templates.filter((item) => item.id !== tpl.id))
+    setTemplateDetails(nextDetails)
+    saveTemplateDetails(nextDetails)
     showToast({ variant: 'success', message: `Deleted “${tpl.name}”` })
+    setDeleteSurveyTemplate(null)
+  }
+
+  function openCreateEmailDrawer() {
+    setEmailDrawerMode('create')
+    setEditingEmailTemplateId(null)
+    setEmailDrawerOpen(true)
+  }
+
+  function openEditEmailDrawer(row: FolderEmailTemplateRow) {
+    setEmailDrawerMode('edit')
+    setEditingEmailTemplateId(row.id)
+    setEmailDrawerOpen(true)
+  }
+
+  function persistEmailTemplates(next: FolderEmailTemplateRow[]) {
+    setEmailTemplates(next)
+    saveFolderEmailTemplates(next)
+  }
+
+  function handleSaveEmailTemplate(draft: EmailTemplateDraft) {
+    const today = format(new Date(), 'MMM d, yyyy')
+    const name = draft.name.trim()
+    if (emailDrawerMode === 'edit' && editingEmailTemplateId) {
+      const next = emailTemplates.map((item) =>
+        item.id === editingEmailTemplateId
+          ? {
+              ...item,
+              ...draft,
+              lastUpdated: today,
+            }
+          : item,
+      )
+      persistEmailTemplates(next)
+      showToast({ variant: 'success', message: `Email template “${name}” updated` })
+    } else {
+      const created: FolderEmailTemplateRow = {
+        id: `etpl_${Date.now()}`,
+        folderId: ADMIN_FOLDER_ID,
+        ...draft,
+        projectsUsing: 0,
+        lastUpdated: today,
+      }
+      persistEmailTemplates([created, ...emailTemplates])
+      showToast({ variant: 'success', message: `Email template “${name}” created` })
+    }
+    setEmailDrawerOpen(false)
+  }
+
+  function handleDuplicateEmailTemplate(row: FolderEmailTemplateRow) {
+    const today = format(new Date(), 'MMM d, yyyy')
+    const copy: FolderEmailTemplateRow = {
+      ...row,
+      id: `etpl_${Date.now()}`,
+      name: `${row.name} (Copy)`,
+      projectIds: [...row.projectIds],
+      projectsUsing: 0,
+      lastUpdated: today,
+    }
+    persistEmailTemplates([copy, ...emailTemplates])
+    showToast({ variant: 'success', message: `Duplicated “${row.name}”` })
+  }
+
+  function confirmDeleteEmailTemplate() {
+    const row = deleteEmailTemplate
+    if (!row) return
+    persistEmailTemplates(emailTemplates.filter((item) => item.id !== row.id))
+    showToast({ variant: 'success', message: `Deleted “${row.name}”` })
+    setDeleteEmailTemplate(null)
   }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-6">
+      {/* Approval activity */}
+      <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#041f49]">Approval activity</h2>
+            <p className="mt-1 text-xs text-gray-500">
+              Survey approvals across Projects in this folder.
+            </p>
+          </div>
+          <Link
+            href="/approvals"
+            className="text-sm font-medium text-[#1B87E6] hover:underline"
+          >
+            View approval queue →
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <ApprovalStatTile label="Pending" value={String(FOLDER_APPROVAL_STATS.pending)} />
+          <ApprovalStatTile
+            label="Approved this month"
+            value={String(FOLDER_APPROVAL_STATS.approvedThisMonth)}
+          />
+          <ApprovalStatTile
+            label="Changes requested"
+            value={String(FOLDER_APPROVAL_STATS.changesRequestedThisMonth)}
+          />
+          <ApprovalStatTile
+            label="Avg approval time"
+            value={`${FOLDER_APPROVAL_STATS.avgApprovalHours} hours`}
+          />
+        </div>
+      </section>
+
       {/* Section A — Capability Toggles */}
       <section
         id="capabilities"
@@ -422,7 +601,7 @@ export function FolderAdminTab() {
               Templates created here can be made available to Projects via Project settings.
             </p>
           </div>
-          <WuButton variant="primary" size="sm" onClick={openCreateTemplateModal}>
+          <WuButton variant="primary" size="sm" onClick={openCreateTemplateDrawer}>
             + New template
           </WuButton>
         </div>
@@ -452,7 +631,7 @@ export function FolderAdminTab() {
                       <button
                         type="button"
                         className="text-[#1B87E6] hover:underline"
-                        onClick={() => openEditTemplateModal(tpl)}
+                        onClick={() => openEditTemplateDrawer(tpl)}
                       >
                         Edit
                       </button>
@@ -466,7 +645,75 @@ export function FolderAdminTab() {
                       <button
                         type="button"
                         className="text-red-600 hover:underline"
-                        onClick={() => handleDeleteTemplate(tpl)}
+                        onClick={() => setDeleteSurveyTemplate(tpl)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Email templates */}
+      <section className="rounded-lg border border-gray-200 bg-white p-6 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#041f49]">Email templates</h2>
+            <p className="mt-1 text-xs text-gray-500">
+              Invitations, reminders, and approval messages available to Projects in this folder.
+            </p>
+          </div>
+          <WuButton variant="primary" size="sm" onClick={openCreateEmailDrawer}>
+            + New email template
+          </WuButton>
+        </div>
+
+        <div className="overflow-x-auto rounded-md border border-gray-200">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 bg-gray-50 text-xs font-semibold text-gray-600">
+                <th className="px-4 py-2.5">Template</th>
+                <th className="px-4 py-2.5">Type</th>
+                <th className="px-4 py-2.5">Subject</th>
+                <th className="px-4 py-2.5 text-right">Projects using</th>
+                <th className="px-4 py-2.5">Last updated</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {emailTemplates.map((row) => (
+                <tr key={row.id} className="hover:bg-gray-50/70">
+                  <td className="px-4 py-3 font-medium text-gray-900">{row.name}</td>
+                  <td className="px-4 py-3 text-gray-600">{row.type}</td>
+                  <td className="max-w-[200px] truncate px-4 py-3 text-gray-600">{row.subject}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-gray-700">
+                    {row.projectsUsing}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-gray-600">{row.lastUpdated}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <div className="inline-flex items-center gap-3 text-xs font-medium">
+                      <button
+                        type="button"
+                        className="text-[#1B87E6] hover:underline"
+                        onClick={() => openEditEmailDrawer(row)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-gray-600 hover:text-gray-900 hover:underline"
+                        onClick={() => handleDuplicateEmailTemplate(row)}
+                      >
+                        Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        className="text-red-600 hover:underline"
+                        onClick={() => setDeleteEmailTemplate(row)}
                       >
                         Delete
                       </button>
@@ -636,47 +883,54 @@ export function FolderAdminTab() {
         </WuModalFooter>
       </WuModal>
 
-      {/* Create / Edit Template Modal */}
-      <WuModal open={templateModalOpen} onOpenChange={setTemplateModalOpen} size="md">
-        <WuModalHeader>{editingTemplateId ? 'Edit template' : 'New folder template'}</WuModalHeader>
-        <WuModalContent>
-          <div className="flex flex-col gap-4">
-            <WuFormGroup
-              Label="Template name"
-              Input={
-                <WuInput
-                  variant="outlined"
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  placeholder="e.g. Quarterly Engagement Pulse"
-                />
-              }
-            />
-            <WuFormGroup
-              Label="Description"
-              Input={
-                <WuTextarea
-                  variant="outlined"
-                  rows={3}
-                  value={templateDesc}
-                  onChange={(e) => setTemplateDesc(e.target.value)}
-                  placeholder="Describe when Project Owners should use this template"
-                />
-              }
-            />
-          </div>
-        </WuModalContent>
-        <WuModalFooter>
-          <WuModalClose variant="secondary">Cancel</WuModalClose>
-          <WuButton
-            variant="primary"
-            disabled={templateSaving || !templateName.trim()}
-            onClick={handleSaveTemplate}
-          >
-            {templateSaving ? 'Saving...' : 'Save template'}
-          </WuButton>
-        </WuModalFooter>
-      </WuModal>
+      <FolderTemplateDrawer
+        open={templateDrawerOpen}
+        mode={templateDrawerMode}
+        folderId={ADMIN_FOLDER_ID}
+        folderLabel={ADMIN_FOLDER_LABEL}
+        initialDraft={templateDrawerMode === 'edit' ? editingTemplateDraft : undefined}
+        onClose={() => setTemplateDrawerOpen(false)}
+        onSave={handleSaveSurveyTemplate}
+      />
+
+      <EmailTemplateDrawer
+        open={emailDrawerOpen}
+        mode={emailDrawerMode}
+        folderId={ADMIN_FOLDER_ID}
+        folderLabel={ADMIN_FOLDER_LABEL}
+        initialDraft={emailDrawerMode === 'edit' ? editingEmailDraft : undefined}
+        onClose={() => setEmailDrawerOpen(false)}
+        onSave={handleSaveEmailTemplate}
+      />
+
+      <ConfirmModal
+        open={deleteSurveyTemplate !== null}
+        onOpenChange={(open) => !open && setDeleteSurveyTemplate(null)}
+        title="Delete folder template?"
+        description={`“${deleteSurveyTemplate?.name ?? ''}” will be removed from the library. Projects already using it are not affected.`}
+        confirmLabel="Delete"
+        variant="critical"
+        onConfirm={confirmDeleteSurveyTemplate}
+      />
+
+      <ConfirmModal
+        open={deleteEmailTemplate !== null}
+        onOpenChange={(open) => !open && setDeleteEmailTemplate(null)}
+        title="Delete email template?"
+        description={`“${deleteEmailTemplate?.name ?? ''}” will be removed. Scheduled sends already using it will keep the last saved copy.`}
+        confirmLabel="Delete"
+        variant="critical"
+        onConfirm={confirmDeleteEmailTemplate}
+      />
+    </div>
+  )
+}
+
+function ApprovalStatTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-gray-200 bg-gradient-to-br from-white to-blue-50/40 px-4 py-3">
+      <p className="text-xs font-medium text-gray-500">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums text-[#041f49]">{value}</p>
     </div>
   )
 }

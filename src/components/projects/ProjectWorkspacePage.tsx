@@ -21,6 +21,13 @@ import {
 } from '@/data/mock-projects'
 import { getSurveys } from '@/lib/mockDb'
 import type { LifecycleSurvey, SurveyStatus, SurveyType } from '@/types'
+import {
+  canManageFolder,
+  getCurrentUser,
+  isProjectAdmin,
+} from '@/lib/userContext'
+import { ApprovalStatusBadge } from '@/components/shared/ApprovalStatusBadge'
+import Link from 'next/link'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuButton })),
@@ -89,8 +96,12 @@ type ChipStyle = Partial<{
 
 const STATUS_OPTIONS: StatusFilterOption[] = [
   { value: 'all', label: 'All' },
-  { value: 'active', label: 'Active' },
   { value: 'draft', label: 'Draft' },
+  { value: 'pending_approval', label: 'Pending approval' },
+  { value: 'changes_requested', label: 'Changes requested' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'active', label: 'Active' },
   { value: 'paused', label: 'Paused' },
   { value: 'closed', label: 'Closed' },
   { value: 'archived', label: 'Archived' },
@@ -120,19 +131,7 @@ function TypeChip({ type }: { type: SurveyType }) {
 }
 
 function StatusChip({ status }: { status: SurveyStatus }) {
-  const chipStyles = {
-    active: { variant: 'primary', color: 'success' },
-    draft: { variant: 'secondary' },
-    paused: { variant: 'primary', color: 'warning' },
-    closed: { variant: 'primary', color: 'success' },
-    archived: { variant: 'secondary' },
-  } satisfies Record<SurveyStatus, ChipStyle>
-
-  return (
-    <WuChip size="sm" shape="rounded" {...chipStyles[status]}>
-      {status}
-    </WuChip>
-  )
+  return <ApprovalStatusBadge status={status} />
 }
 
 function ResponseRate({ rate }: { rate?: number }) {
@@ -157,7 +156,11 @@ function SurveysTab({ project }: { project: Project }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>(STATUS_OPTIONS[0])
   const [page, setPage] = useState(1)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
-  const [surveys, setSurveys] = useState<LifecycleSurvey[]>(() => getSurveys())
+  const [surveys, setSurveys] = useState<LifecycleSurvey[]>(() =>
+    getSurveys({ projectId: project.id }).length > 0
+      ? getSurveys({ projectId: project.id })
+      : getSurveys(),
+  )
   const canCreate = canProjectOwnerCreateSurvey(project)
   const atLimit =
     project.policy.limitSurveys &&
@@ -317,7 +320,10 @@ function SurveysTab({ project }: { project: Project }) {
       {project.policy.requireApproval && (
         <WuText size="sm" as="p" className="text-gray-500">
           Survey approval is required. Approver: {project.policy.approverName ?? 'Not set'} (set by
-          Folder Admin).
+          Folder Admin).{' '}
+          <Link href="/approvals" className="font-medium text-[#1B87E6] hover:underline">
+            View approval queue →
+          </Link>
         </WuText>
       )}
 
@@ -384,6 +390,7 @@ function ProjectSettingsTab({
   onChange: (project: Project) => void
 }) {
   const { showToast } = useWuShowToast()
+  const folderManager = canManageFolder()
   const [name, setName] = useState(project.name)
   const [description, setDescription] = useState(project.description)
   const [status, setStatus] = useState(
@@ -406,6 +413,12 @@ function ProjectSettingsTab({
     <div className="flex flex-col gap-4 pt-4">
       <PageCard className="max-w-3xl">
         <div className="flex flex-col gap-4">
+          {!folderManager && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              You are a Project Admin. Folder Admin policy below is read-only. You can update project
+              name, description, and status.
+            </div>
+          )}
           <WuText size="sm" as="p" className="font-medium text-gray-800">
             Basics
           </WuText>
@@ -451,11 +464,39 @@ function ProjectSettingsTab({
           />
 
           <div className="border-t border-gray-100 pt-4">
-            <ProjectPolicyForm
-              folderId={project.folderId}
-              policy={policy}
-              onChange={setPolicy}
-            />
+            {folderManager ? (
+              <ProjectPolicyForm
+                folderId={project.folderId}
+                policy={policy}
+                onChange={setPolicy}
+              />
+            ) : (
+              <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
+                <p className="font-medium text-gray-900">Folder Admin policy (read-only)</p>
+                <dl className="mt-3 grid grid-cols-[140px_1fr] gap-y-1.5 text-xs">
+                  <dt className="text-gray-500">Owner</dt>
+                  <dd>{policy.ownerName || '—'}</dd>
+                  <dt className="text-gray-500">Authoring</dt>
+                  <dd>{policy.authoringMode}</dd>
+                  <dt className="text-gray-500">Approval</dt>
+                  <dd>
+                    {policy.requireApproval
+                      ? `Required — ${policy.approverName ?? 'Approver TBD'}`
+                      : 'Not required'}
+                  </dd>
+                  <dt className="text-gray-500">Raw responses</dt>
+                  <dd>{policy.canSeeRawResponses ? 'Allowed' : 'Hidden'}</dd>
+                  <dt className="text-gray-500">Send audience</dt>
+                  <dd>{policy.sendAudience}</dd>
+                  <dt className="text-gray-500">Survey limit</dt>
+                  <dd>
+                    {policy.limitSurveys
+                      ? `Max ${policy.maxSurveys ?? '—'}`
+                      : 'No limit'}
+                  </dd>
+                </dl>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2">
@@ -467,28 +508,30 @@ function ProjectSettingsTab({
                   showToast({ variant: 'error', message: 'Project name is required.' })
                   return
                 }
-                if (!policy.ownerEmployeeId) {
-                  showToast({
-                    variant: 'error',
-                    message: 'Select a project owner from the employee list.',
-                  })
-                  return
-                }
-                if (policy.requireApproval && !policy.approverEmployeeId) {
-                  showToast({
-                    variant: 'error',
-                    message: 'Select an approver from the employee list.',
-                  })
-                  return
+                if (folderManager) {
+                  if (!policy.ownerEmployeeId) {
+                    showToast({
+                      variant: 'error',
+                      message: 'Select a project owner from the employee list.',
+                    })
+                    return
+                  }
+                  if (policy.requireApproval && !policy.approverEmployeeId) {
+                    showToast({
+                      variant: 'error',
+                      message: 'Select an approver from the employee list.',
+                    })
+                    return
+                  }
                 }
                 const next: Project = {
                   ...project,
                   name: nextName,
                   description: description.trim(),
-                  owner: policy.ownerName,
+                  owner: folderManager ? policy.ownerName : project.owner,
                   status: status.value,
                   updatedAt: format(new Date(), 'yyyy-MM-dd'),
-                  policy,
+                  policy: folderManager ? policy : project.policy,
                 }
                 saveCreatedProject(next)
                 onChange(next)
@@ -509,12 +552,22 @@ export function ProjectWorkspacePage({ projectId }: { projectId: string }) {
   const seed = getProjectById(projectId)
   const [project, setProject] = useState<Project | null>(seed ?? null)
   const [tab, setTab] = useState('surveys')
+  const [user] = useState(() => getCurrentUser())
+  const projectAdmin = isProjectAdmin(user)
+  const folderManager = canManageFolder(user)
 
   useEffect(() => {
     const next = getProjectById(projectId) ?? null
     setProject(next)
     if (next) setActiveProjectId(next.id)
   }, [projectId])
+
+  useEffect(() => {
+    // Project Admins may only open their assigned project.
+    if (projectAdmin && user.projectId && user.projectId !== projectId) {
+      router.replace(`/lifecycle/projects/${user.projectId}`)
+    }
+  }, [projectAdmin, user.projectId, projectId, router])
 
   const tabs: IWuTabItem[] = useMemo(() => {
     if (!project) return []
@@ -564,9 +617,18 @@ export function ProjectWorkspacePage({ projectId }: { projectId: string }) {
               </WuText>
             ) : null}
           </div>
-          <WuButton variant="secondary" onClick={() => router.push('/lifecycle')}>
-            All projects
-          </WuButton>
+          {folderManager ? (
+            <WuButton variant="secondary" onClick={() => router.push('/lifecycle')}>
+              All projects
+            </WuButton>
+          ) : (
+            <WuButton
+              variant="secondary"
+              onClick={() => router.push('/login')}
+            >
+              Switch role
+            </WuButton>
+          )}
         </div>
         <WuTab
           items={tabs}

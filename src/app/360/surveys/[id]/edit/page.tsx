@@ -22,9 +22,14 @@ import {
 import type { DistributeSection } from '@/components/modules/feedback360/DistributePanel'
 
 type AnalyticsSection = 'data' | 'individualReports'
-import type { Survey360, Survey360Section } from '@/data/mock/surveys360'
+import {
+  ApprovalStatusPanel,
+  ApprovalStatusPanelShell,
+} from '@/components/approvals/ApprovalStatusPanel'
+import type { Survey360, Survey360Section, Survey360Status } from '@/data/mock/surveys360'
 import { getSurvey360ById, saveSurvey360 } from '@/lib/surveys360Storage'
 import { setSurveyBuilderCrumb } from '@/lib/surveyBuilderCrumb'
+import type { SurveyStatus } from '@/types'
 
 const DISTRIBUTE_TABS: SurveyBuilderSubTab[] = [
   { id: 'deployments', label: 'Deployments', icon: 'wm-grid-view' },
@@ -152,7 +157,42 @@ export default function Survey360EditPage() {
         }`}
       >
         {mainTab === 'edit' && editSubTab === 'workspace' && (
-          <WorkspacePanel survey={survey} onChange={handleChange} />
+          <ApprovalStatusPanelShell
+            panel={
+              <ApprovalStatusPanel
+                itemId={survey.id}
+                itemName={survey.title}
+                itemKind="360"
+                status={survey.status as SurveyStatus}
+                approval={{
+                  requireApproval: true,
+                  approverName: 'Hannah Lee',
+                  projectId: 'proj_allhands_engagement',
+                  projectName: 'All-hands Engagement',
+                  folderId: 'new-folks',
+                  folderName: 'New folks',
+                  itemKind: '360',
+                  changeRequestNote:
+                    survey.status === 'changes_requested'
+                      ? 'Add peer relationship coverage before launch.'
+                      : undefined,
+                  submittedAt:
+                    survey.status === 'pending_approval' || survey.status === 'changes_requested'
+                      ? 'Dec 8, 2026'
+                      : undefined,
+                  submitterName: 'Hannah Lee',
+                }}
+                requireApproval
+                onStatusChange={(next, approval) => {
+                  const mapped = next as Survey360Status
+                  handleChange({ ...survey, status: mapped })
+                  void approval
+                }}
+              />
+            }
+          >
+            <WorkspacePanel survey={survey} onChange={handleChange} />
+          </ApprovalStatusPanelShell>
         )}
         {mainTab === 'edit' && editSubTab === 'design' && (
           <DesignPanel survey={survey} onChange={handleChange} />

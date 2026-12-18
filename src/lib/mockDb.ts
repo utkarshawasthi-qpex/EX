@@ -33,6 +33,7 @@ import type {
 } from '@/types'
 
 const CREATED_SURVEYS_STORAGE_KEY = 'pp_created_surveys'
+const SURVEY_OVERRIDES_STORAGE_KEY = 'ex_survey_overrides_v1'
 const CREATED_DASHBOARDS_STORAGE_KEY = 'pp_created_dashboards'
 const CREATED_INITIATIVES_STORAGE_KEY = 'pp_created_initiatives'
 const LEGACY_DRIVER_ANALYSIS_TYPES = new Set(['driver_analysis_v2', 'driver_analysis_v3'])
@@ -74,6 +75,30 @@ export function saveCreatedSurvey(survey: LifecycleSurvey): void {
 
   const surveys = getCreatedSurveys()
   window.sessionStorage.setItem(CREATED_SURVEYS_STORAGE_KEY, JSON.stringify([survey, ...surveys]))
+}
+
+function getSurveyOverrides(): Record<string, Partial<LifecycleSurvey>> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.sessionStorage.getItem(SURVEY_OVERRIDES_STORAGE_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, Partial<LifecycleSurvey>>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function upsertSurveyOverride(id: ID, patch: Partial<LifecycleSurvey>): void {
+  if (typeof window === 'undefined') return
+  const current = getSurveyOverrides()
+  current[id] = { ...(current[id] ?? {}), ...patch }
+  window.sessionStorage.setItem(SURVEY_OVERRIDES_STORAGE_KEY, JSON.stringify(current))
+}
+
+function applySurveyOverrides(surveys: LifecycleSurvey[]): LifecycleSurvey[] {
+  const overrides = getSurveyOverrides()
+  return surveys.map((survey) =>
+    overrides[survey.id] ? { ...survey, ...overrides[survey.id] } : survey,
+  )
 }
 
 function getCreatedDashboards(): Dashboard[] {
@@ -161,16 +186,22 @@ export function getEmployeeById(id: ID): Employee | undefined {
 export function getSurveys(filters?: {
   type?: SurveyType
   status?: SurveyStatus
+  projectId?: ID
 }): LifecycleSurvey[] {
-  return [...getCreatedSurveys(), ...mockSurveys].filter((survey) => {
+  return applySurveyOverrides([...getCreatedSurveys(), ...mockSurveys]).filter((survey) => {
     if (filters?.type && survey.type !== filters.type) return false
     if (filters?.status && survey.status !== filters.status) return false
+    if (filters?.projectId && survey.projectId && survey.projectId !== filters.projectId) {
+      return false
+    }
     return true
   })
 }
 
 export function getSurveyById(id: ID): LifecycleSurvey | undefined {
-  return [...getCreatedSurveys(), ...mockSurveys].find((survey) => survey.id === id)
+  return applySurveyOverrides([...getCreatedSurveys(), ...mockSurveys]).find(
+    (survey) => survey.id === id,
+  )
 }
 
 export function getLifecycleRules(filters?: { status?: RuleStatus }): LifecycleRule[] {

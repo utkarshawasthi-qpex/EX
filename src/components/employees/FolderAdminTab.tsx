@@ -27,7 +27,7 @@ import {
   type FolderTemplateAdminRow,
   type FolderTemplateDraft,
 } from '@/data/mock-folder-admin'
-import { FOLDER_APPROVAL_STATS } from '@/data/mock-approvals'
+import { getFolderApprovalStats } from '@/data/mock-approvals'
 import {
   loadFolderEmailTemplates,
   saveFolderEmailTemplates,
@@ -125,6 +125,11 @@ function nameFromEmail(email: string): string {
 
 export function FolderAdminTab() {
   const { showToast } = useWuShowToast()
+  const [approvalStats, setApprovalStats] = useState(() => getFolderApprovalStats())
+
+  useEffect(() => {
+    setApprovalStats(getFolderApprovalStats())
+  }, [])
 
   // Section A: Capabilities
   const [capabilities, setCapabilities] = useState<FolderCapabilitiesState>(() => ({
@@ -425,18 +430,18 @@ export function FolderAdminTab() {
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <ApprovalStatTile label="Pending" value={String(FOLDER_APPROVAL_STATS.pending)} />
+          <ApprovalStatTile label="Pending" value={String(approvalStats.pending)} />
           <ApprovalStatTile
             label="Approved this month"
-            value={String(FOLDER_APPROVAL_STATS.approvedThisMonth)}
+            value={String(approvalStats.approvedThisMonth)}
           />
           <ApprovalStatTile
             label="Changes requested"
-            value={String(FOLDER_APPROVAL_STATS.changesRequestedThisMonth)}
+            value={String(approvalStats.changesRequestedThisMonth)}
           />
           <ApprovalStatTile
             label="Avg approval time"
-            value={`${FOLDER_APPROVAL_STATS.avgApprovalHours} hours`}
+            value={`${approvalStats.avgApprovalHours} hours`}
           />
         </div>
       </section>

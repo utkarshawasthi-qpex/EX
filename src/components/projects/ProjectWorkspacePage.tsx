@@ -9,6 +9,7 @@ import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { CreateSurveyModal } from '@/components/modules/lifecycle/CreateSurveyModal'
 import { PageCard } from '@/components/shared/PageCard'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { TablePagination } from '@/components/ui/TablePagination'
 import { ProjectPolicyForm } from '@/components/projects/ProjectPolicyForm'
 import {
   canProjectOwnerCreateSurvey,
@@ -61,10 +62,6 @@ const WuLoader = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuLoader })),
   { ssr: false },
 )
-const WuPagination = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuPagination })),
-  { ssr: false },
-)
 const WuText = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuText })),
   { ssr: false },
@@ -113,6 +110,15 @@ const PROJECT_STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
   { value: 'archived', label: 'Archived' },
 ]
 
+const SURVEY_TYPE_LABELS: Record<SurveyType, string> = {
+  onboarding: 'Onboarding',
+  exit: 'Exit',
+  pulse: 'Pulse',
+  engagement: 'Engagement',
+  lifecycle: 'Lifecycle',
+  '360': '360',
+}
+
 function TypeChip({ type }: { type: SurveyType }) {
   const chipStyles = {
     onboarding: { variant: 'primary' },
@@ -125,7 +131,7 @@ function TypeChip({ type }: { type: SurveyType }) {
 
   return (
     <WuChip size="sm" shape="rounded" {...chipStyles[type]}>
-      {type}
+      {SURVEY_TYPE_LABELS[type]}
     </WuChip>
   )
 }
@@ -369,10 +375,10 @@ function SurveysTab({ project }: { project: Project }) {
               size="default"
               tableLayout="auto"
             />
-            <WuPagination
-              totalRows={filteredSurveys.length}
-              initialPage={page}
-              initialPageSize={PAGE_SIZE}
+            <TablePagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={filteredSurveys.length}
               onPageChange={setPage}
             />
           </div>

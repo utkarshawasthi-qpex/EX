@@ -26,34 +26,72 @@ const OWNER_DEPARTMENT_BY_NAME: Record<string, string> = {
 }
 
 export function formatProjectOwnerDisplay(project: Project): string {
+  if (project.isDefaultLegacy || project.owner === 'System' || project.owner === '—') {
+    return project.owner === '—' ? 'System' : project.owner
+  }
   const title = project.ownerTitle ?? OWNER_DEPARTMENT_BY_NAME[project.owner]
-  if (!title || project.owner === '—') return project.owner
+  if (!title) return project.owner
   return `${project.owner} · ${title}`
 }
 
+export function formatProjectCohortTooltip(project: Project): string {
+  if (project.isDefaultLegacy) {
+    return 'Legacy surveys target different cohorts per survey'
+  }
+  if (/^All\s/i.test(project.cohortLabel ?? '')) {
+    return `Targets everyone in the folder (${project.cohortLabel})`
+  }
+  if (/\(of\s/i.test(project.cohortLabel ?? '')) {
+    return `Segment within folder roster: ${project.cohortLabel}`
+  }
+  return project.cohortLabel ?? '—'
+}
+
 export function formatProjectCohortLabel(project: Project): string {
-  if (project.cohortLabel) return project.cohortLabel
   if (project.isDefaultLegacy) return 'Varies per survey'
+  if (project.cohortLabel) return project.cohortLabel
   return '—'
 }
 
-export function formatProjectLatestActivity(project: Project): string {
-  if (project.latestActivity) return project.latestActivity
-  if (project.isDefaultLegacy) return 'Pre-refactor'
-  return '—'
+export type LatestActivityDisplay = {
+  dimension: string
+  value: string
+  tone: 'amber' | 'blue' | 'green' | 'gray'
+}
+
+/** Priority: pending → scheduled → response rate → last send → legacy/default */
+export function formatProjectLatestActivity(project: Project): LatestActivityDisplay {
+  if (project.isDefaultLegacy) {
+    return { dimension: 'Legacy', value: 'Before refactor', tone: 'gray' }
+  }
+  const pending = project.surveyBreakdown?.pending ?? 0
+  if (pending > 0) {
+    return {
+      dimension: 'Pending approval',
+      value: `${pending} pending`,
+      tone: 'amber',
+    }
+  }
+  const activity = project.latestActivity ?? ''
+  if (/scheduled/i.test(activity)) {
+    return { dimension: 'Scheduled', value: activity, tone: 'blue' }
+  }
+  if (/response rate/i.test(activity)) {
+    return { dimension: 'Response rate', value: activity.replace(/^Response rate\s*/i, ''), tone: 'green' }
+  }
+  if (/last send/i.test(activity)) {
+    return { dimension: 'Last send', value: activity.replace(/^Last send:\s*/i, ''), tone: 'gray' }
+  }
+  if (activity) {
+    return { dimension: 'Activity', value: activity, tone: 'gray' }
+  }
+  return { dimension: 'Activity', value: '—', tone: 'gray' }
 }
 
 export function formatSurveyBreakdownSummary(project: Project): string {
   const total = project.surveyCount ?? 0
-  const breakdown = project.surveyBreakdown
-  if (!breakdown) return String(total)
-  const parts: string[] = []
-  if (breakdown.active > 0) parts.push(`${breakdown.active} active`)
-  if (breakdown.draft > 0) parts.push(`${breakdown.draft} draft`)
-  if (breakdown.pending > 0) parts.push(`${breakdown.pending} pending`)
-  if (breakdown.closed && breakdown.closed > 0) parts.push(`${breakdown.closed} closed`)
-  if (parts.length === 0) return String(total)
-  return `${total} (${parts.join(', ')})`
+  if (project.isDefaultLegacy) return `${total} legacy`
+  return `${total} surveys`
 }
 
 export type ProjectPolicy = {
@@ -131,7 +169,7 @@ export const DEFAULT_LEGACY_PROJECT: Project = {
   description: 'Legacy surveys from before the architecture refactor.',
   type: '—',
   status: 'active',
-  owner: '—',
+  owner: 'System',
   createdAt: '2025-01-01',
   createdLabel: 'Before refactor',
   updatedAt: '2026-01-01',
@@ -140,9 +178,9 @@ export const DEFAULT_LEGACY_PROJECT: Project = {
   tags: ['legacy'],
   folderId: 'new-folks',
   surveyCount: 24,
-  surveyBreakdown: { active: 18, draft: 4, pending: 2 },
+  surveyBreakdown: undefined,
   cohortLabel: 'Varies per survey',
-  latestActivity: 'Pre-refactor',
+  latestActivity: 'Before refactor',
   isDefaultLegacy: true,
   policy: defaultProjectPolicy({
     ownerEmployeeId: 'emp_017',
@@ -171,7 +209,7 @@ export const MOCK_PROJECTS: Project[] = [
     folderId: 'new-folks',
     surveyCount: 4,
     surveyBreakdown: { active: 2, draft: 1, pending: 1 },
-    cohortLabel: '120 / 120 employees',
+    cohortLabel: 'All 120',
     latestActivity: '2 pending approval',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_003',
@@ -202,14 +240,16 @@ export const MOCK_PROJECTS: Project[] = [
     folderId: 'new-folks',
     surveyCount: 2,
     surveyBreakdown: { active: 1, draft: 0, pending: 1 },
-    cohortLabel: '38 sales reps',
+    cohortLabel: '38 sales (of 120)',
     latestActivity: 'Last send: 3 days ago',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_013',
       ownerName: 'Ethan Wilson',
       authoringMode: 'allowed_templates_only',
       allowedTemplateIds: ['ftpl_engagement_core', 'ftpl_exit_standard'],
-      requireApproval: false,
+      requireApproval: true,
+      approverEmployeeId: 'emp_marcus',
+      approverName: 'Marcus Chen',
       canSeeRawResponses: false,
       sendAudience: 'selected_segments',
     }),
@@ -229,7 +269,7 @@ export const MOCK_PROJECTS: Project[] = [
     folderId: 'new-folks',
     surveyCount: 1,
     surveyBreakdown: { active: 1, draft: 0, pending: 0 },
-    cohortLabel: '120 / 120 employees',
+    cohortLabel: 'All 120',
     latestActivity: 'Response rate 76%',
     policy: defaultProjectPolicy({
       ownerEmployeeId: 'emp_017',

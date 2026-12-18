@@ -92,6 +92,14 @@ export function ApprovalStatusPanel({
     setLocalApproval(approval)
   }, [status, approval])
 
+  useEffect(() => {
+    function openSubmit() {
+      if (requireApproval && localStatus === 'draft') setSubmitOpen(true)
+    }
+    window.addEventListener('ex-open-submit-approval', openSubmit)
+    return () => window.removeEventListener('ex-open-submit-approval', openSubmit)
+  }, [requireApproval, localStatus])
+
   const label = itemKind === '360' ? '360 cycle' : 'survey'
   const approver = localApproval?.approverName ?? 'Hannah Lee'
 
@@ -205,9 +213,21 @@ export function ApprovalStatusPanel({
   }
 
   return (
-    <aside className="w-[280px] shrink-0 rounded-lg border border-gray-200 bg-white p-4 shadow-xs">
+    <aside
+      className={cn(
+        'w-[280px] shrink-0 rounded-lg border bg-white p-4 shadow-xs',
+        localStatus === 'draft' && requireApproval
+          ? 'border-amber-300 ring-1 ring-amber-100'
+          : 'border-gray-200',
+      )}
+    >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-[#041f49]">Approval status</h3>
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#041f49]">
+          {localStatus === 'draft' && requireApproval ? (
+            <span className="wm-warning text-base text-amber-600" aria-hidden />
+          ) : null}
+          Approval status
+        </h3>
         <ApprovalStatusBadge status={localStatus} />
       </div>
 
@@ -288,7 +308,12 @@ export function ApprovalStatusPanel({
       {/* Submit modal */}
       <WuModal open={submitOpen} onOpenChange={setSubmitOpen} size="sm">
         <WuModalHeader>
-          Submit &apos;{itemName}&apos; for approval?
+          <div className="pr-6">
+            <div className="text-lg font-semibold leading-tight text-[#041f49]">
+              Submit for approval
+            </div>
+            <div className="mt-1 text-sm font-normal text-gray-500">{itemName}</div>
+          </div>
         </WuModalHeader>
         <WuModalContent>
           <div className="flex flex-col gap-3">

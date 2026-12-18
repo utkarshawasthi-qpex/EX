@@ -16,6 +16,9 @@ export type SurveyBuilderWorkspaceTab =
   | 'settings'
   | 'languages'
   | 'media'
+  | 'finish'
+  | 'frameworks'
+  | 'markers'
 
 const MAIN_TABS: { id: SurveyBuilderMainTab; label: string }[] = [
   { id: 'edit', label: 'Edit' },
@@ -30,6 +33,9 @@ const WORKSPACE_TABS: { id: SurveyBuilderWorkspaceTab; label: string; icon: stri
   { id: 'settings', label: 'Settings', icon: 'wm-settings' },
   { id: 'languages', label: 'Languages', icon: 'wm-translate' },
   { id: 'media', label: 'Media library', icon: 'wm-image' },
+  { id: 'finish', label: 'Finish Options', icon: 'wm-flag' },
+  { id: 'frameworks', label: 'Frameworks & Standards', icon: 'wm-account-tree' },
+  { id: 'markers', label: 'Markers & Building Blocks', icon: 'wm-view-module' },
 ]
 
 export type SurveyBuilderSubTab = {

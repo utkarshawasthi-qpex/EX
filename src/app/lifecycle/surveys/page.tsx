@@ -10,6 +10,7 @@ import { PageContent } from '@/components/shared/PageContent'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { PageShell } from '@/components/shared/PageShell'
 import { CreateSurveyModal } from '@/components/modules/lifecycle/CreateSurveyModal'
+import { TablePagination } from '@/components/ui/TablePagination'
 import { getSurveys } from '@/lib/mockDb'
 import { isEmployeeContext } from '@/lib/userContext'
 import { useExAgentCommand } from '@/lib/useExAgentCommand'
@@ -58,10 +59,6 @@ const WuLoader = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuLoader })),
   { ssr: false },
 )
-const WuPagination = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuPagination })),
-  { ssr: false },
-)
 const WuHeading = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuHeading })),
   { ssr: false },
@@ -82,6 +79,15 @@ const STATUS_OPTIONS: StatusFilterOption[] = [
   { value: 'archived', label: 'Archived' },
 ]
 
+const SURVEY_TYPE_LABELS: Record<SurveyType, string> = {
+  onboarding: 'Onboarding',
+  exit: 'Exit',
+  pulse: 'Pulse',
+  engagement: 'Engagement',
+  lifecycle: 'Lifecycle',
+  '360': '360',
+}
+
 function TypeChip({ type }: { type: SurveyType }) {
   const chipStyles = {
     onboarding: { variant: 'primary' },
@@ -95,7 +101,7 @@ function TypeChip({ type }: { type: SurveyType }) {
 
   return (
     <WuChip size="sm" shape="rounded" {...chipProps}>
-      {type}
+      {SURVEY_TYPE_LABELS[type]}
     </WuChip>
   )
 }
@@ -104,7 +110,7 @@ function StatusChip({ status }: { status: SurveyStatus }) {
   // Lazy import avoided — use shared badge via inline styles matching ApprovalStatusBadge labels
   const labels: Partial<Record<SurveyStatus, string>> = {
     draft: 'Draft',
-    pending_approval: 'Pending approval',
+    pending_approval: 'Pending',
     changes_requested: 'Changes requested',
     approved: 'Approved',
     scheduled: 'Scheduled',
@@ -348,10 +354,10 @@ export default function LifecycleSurveysPage() {
                 size="default"
                 tableLayout="auto"
               />
-              <WuPagination
-                totalRows={filteredSurveys.length}
-                initialPage={page}
-                initialPageSize={PAGE_SIZE}
+              <TablePagination
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={filteredSurveys.length}
                 onPageChange={setPage}
               />
             </div>

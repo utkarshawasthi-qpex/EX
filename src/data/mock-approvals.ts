@@ -80,7 +80,7 @@ export const SEEDED_APPROVAL_QUEUE: ApprovalQueueItem[] = [
     status: 'pending_approval',
     submitterNote: 'Quick pulse before end-of-quarter kickoff.',
     detailHref: '/lifecycle/surveys/surv_pulse_check_q4/edit',
-    approverName: 'Hannah Lee',
+    approverName: 'Marcus Chen',
   },
   {
     id: 'appr_3',
@@ -97,7 +97,7 @@ export const SEEDED_APPROVAL_QUEUE: ApprovalQueueItem[] = [
     status: 'pending_approval',
     submitterNote: 'Leadership cohort cycle for H1.',
     detailHref: '/360/surveys/surv360_review_7/edit',
-    approverName: 'Hannah Lee',
+    approverName: 'Vikram Shah',
   },
   {
     id: 'appr_4',
@@ -172,14 +172,24 @@ export const SEEDED_APPROVAL_QUEUE: ApprovalQueueItem[] = [
   },
 ]
 
+export function getFolderApprovalStats(items = loadApprovalQueue()) {
+  return {
+    pending: items.filter((i) => i.status === 'pending_approval').length,
+    approvedThisMonth: items.filter((i) => i.status === 'approved').length,
+    changesRequestedThisMonth: items.filter((i) => i.status === 'changes_requested').length,
+    avgApprovalHours: 28,
+  }
+}
+
+/** @deprecated Prefer getFolderApprovalStats() for live counts */
 export const FOLDER_APPROVAL_STATS = {
-  pending: 2,
-  approvedThisMonth: 8,
-  changesRequestedThisMonth: 3,
+  pending: 3,
+  approvedThisMonth: 2,
+  changesRequestedThisMonth: 2,
   avgApprovalHours: 28,
 }
 
-const QUEUE_KEY = 'ex_approval_queue_v1'
+const QUEUE_KEY = 'ex_approval_queue_v2'
 
 export function loadApprovalQueue(): ApprovalQueueItem[] {
   if (typeof window === 'undefined') return SEEDED_APPROVAL_QUEUE

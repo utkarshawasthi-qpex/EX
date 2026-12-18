@@ -259,29 +259,30 @@ function EmployeeListPagination({
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   return (
-    <div className="flex shrink-0 items-center gap-1 text-sm text-gray-600">
+    <div className="flex w-full shrink-0 items-center justify-between gap-3 text-sm text-gray-600">
       <span className="whitespace-nowrap">
-        {start} - {end} of {total}
+        Showing {start}–{end} of {total}
       </span>
-      <span className="wm-arrow-drop-down text-base text-gray-400" aria-hidden />
-      <button
-        type="button"
-        className="flex size-7 items-center justify-center text-gray-600 hover:text-blue-700 disabled:text-gray-300"
-        disabled={page <= 1}
-        aria-label="Previous page"
-        onClick={() => onPageChange(page - 1)}
-      >
-        <span className="wm-keyboard-arrow-left text-lg" aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="flex size-7 items-center justify-center text-gray-600 hover:text-blue-700 disabled:text-gray-300"
-        disabled={page >= totalPages}
-        aria-label="Next page"
-        onClick={() => onPageChange(page + 1)}
-      >
-        <span className="wm-keyboard-arrow-right text-lg" aria-hidden />
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="flex size-7 items-center justify-center text-gray-600 hover:text-blue-700 disabled:text-gray-300"
+          disabled={page <= 1}
+          aria-label="Previous page"
+          onClick={() => onPageChange(page - 1)}
+        >
+          <span className="wm-keyboard-arrow-left text-lg" aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="flex size-7 items-center justify-center text-gray-600 hover:text-blue-700 disabled:text-gray-300"
+          disabled={page >= totalPages}
+          aria-label="Next page"
+          onClick={() => onPageChange(page + 1)}
+        >
+          <span className="wm-keyboard-arrow-right text-lg" aria-hidden />
+        </button>
+      </div>
     </div>
   )
 }
@@ -300,7 +301,7 @@ function TableCountOrPagination({
   onPageChange: (page: number) => void
 }) {
   return (
-    <div className="mb-2 flex justify-end">
+    <div className="mb-2 flex w-full justify-between">
       {showPagination ? (
         <EmployeeListPagination
           page={page}
@@ -309,7 +310,7 @@ function TableCountOrPagination({
           onPageChange={onPageChange}
         />
       ) : (
-        <WuText size="sm" className="text-gray-500">
+        <WuText size="sm" className="ml-auto text-gray-500">
           {total} Members
         </WuText>
       )}

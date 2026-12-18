@@ -57,6 +57,13 @@ const ADMIN_OPTIONS = [
   { value: 'Vikram Shah', label: 'Vikram Shah' },
 ]
 
+const INTENDED_USE_OPTIONS = [
+  { value: 'Single company', label: 'Single company' },
+  { value: 'Client folder (for consultancies)', label: 'Client folder (for consultancies)' },
+  { value: 'Brand/subsidiary', label: 'Brand/subsidiary' },
+  { value: 'Other', label: 'Other' },
+]
+
 export type CreateFolderDrawerProps = {
   open: boolean
   onClose: () => void
@@ -70,7 +77,8 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [intendedUse, setIntendedUse] = useState('')
+  const [intendedUse, setIntendedUse] = useState(INTENDED_USE_OPTIONS[0])
+  const [intendedUseNotes, setIntendedUseNotes] = useState('')
   const [folderAdmin, setFolderAdmin] = useState(ADMIN_OPTIONS[0])
   const [employeeCount, setEmployeeCount] = useState('120')
   const [capabilities, setCapabilities] = useState<FolderCapabilitiesState>(() => ({
@@ -83,7 +91,8 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
     setSubmitting(false)
     setName('')
     setDescription('')
-    setIntendedUse('')
+    setIntendedUse(INTENDED_USE_OPTIONS[0])
+    setIntendedUseNotes('')
     setFolderAdmin(ADMIN_OPTIONS[0])
     setEmployeeCount('120')
     setCapabilities({ ...DEFAULT_FOLDER_CAPABILITIES })
@@ -137,7 +146,9 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
         id: uniqueFolderId(name.trim(), existing),
         name: name.trim(),
         description: description.trim(),
-        intendedUse: intendedUse.trim() || 'Employee experience programs for this workforce.',
+        intendedUse: intendedUseNotes.trim()
+          ? `${intendedUse.value} — ${intendedUseNotes.trim()}`
+          : intendedUse.value,
         folderAdminName: folderAdmin.value,
         employeeCount: Math.max(1, Math.floor(Number(employeeCount) || 1)),
         capabilities: { ...capabilities },
@@ -159,7 +170,7 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
         className="flex h-full w-[520px] max-w-full flex-col bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
+        <div className="relative border-b border-gray-200 px-6 py-4 pr-12">
           <div>
             <h2 className="text-base font-semibold text-[#041f49]">Create folder</h2>
             <p className="mt-0.5 text-xs text-gray-500">
@@ -170,7 +181,7 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
             <span className="wm-close text-lg" aria-hidden />
           </button>
@@ -246,12 +257,27 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
                 Label="Intended use"
                 Hint="How admins should use this directory."
                 Input={
+                  <WuSelect
+                    data={INTENDED_USE_OPTIONS}
+                    accessorKey={{ value: 'value', label: 'label' }}
+                    value={intendedUse}
+                    onSelect={(v) => {
+                      const picked = (Array.isArray(v) ? v[0] : v) as typeof intendedUse
+                      if (picked) setIntendedUse(picked)
+                    }}
+                    variant="outlined"
+                  />
+                }
+              />
+              <WuFormGroup
+                Label="Notes (optional)"
+                Input={
                   <WuTextarea
                     variant="outlined"
                     rows={2}
-                    value={intendedUse}
-                    onChange={(e) => setIntendedUse(e.target.value)}
-                    placeholder="e.g. Regional listening and onboarding pulses"
+                    value={intendedUseNotes}
+                    onChange={(e) => setIntendedUseNotes(e.target.value)}
+                    placeholder="Any extra context for folder admins"
                   />
                 }
               />
@@ -333,7 +359,9 @@ export function CreateFolderDrawer({ open, onClose, onCreated }: CreateFolderDra
               <div>
                 <dt className="text-xs font-medium uppercase text-gray-500">Intended use</dt>
                 <dd className="text-gray-700">
-                  {intendedUse.trim() || 'Employee experience programs for this workforce.'}
+                  {intendedUseNotes.trim()
+                    ? `${intendedUse.value} — ${intendedUseNotes.trim()}`
+                    : intendedUse.value}
                 </dd>
               </div>
               <div>

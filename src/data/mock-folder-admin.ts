@@ -194,6 +194,20 @@ export type AuditLogEntry = {
 
 export const SEEDED_AUDIT_LOG: AuditLogEntry[] = [
   {
+    id: 'aud_360_1',
+    timestamp: 'Dec 17, 2026 09:14',
+    actor: 'Hannah Lee',
+    action: 'Submitted 360 cycle for approval',
+    target: '360 Review-7 — All-hands Engagement',
+  },
+  {
+    id: 'aud_360_2',
+    timestamp: 'Dec 16, 2026 15:22',
+    actor: 'Vikram Shah',
+    action: 'Requested changes on 360 cycle',
+    target: '360 Review-7 — All-hands Engagement',
+  },
+  {
     id: 'aud_1',
     timestamp: 'Dec 9, 2026 14:32',
     actor: 'Hannah Lee',

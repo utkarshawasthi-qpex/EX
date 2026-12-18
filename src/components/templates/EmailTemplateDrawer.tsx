@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import {
   EMAIL_PLACEHOLDERS,
@@ -98,6 +98,13 @@ export function EmailTemplateDrawer({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
   const [submitting, setSubmitting] = useState(false)
   const [draft, setDraft] = useState<EmailTemplateDraft>(() => defaultEmailTemplateDraft())
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null)
+  const subjectRef = useRef<HTMLInputElement | null>(null)
+  const selectionRef = useRef<{ target: 'subject' | 'body'; start: number; end: number }>({
+    target: 'body',
+    start: 0,
+    end: 0,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -112,8 +119,39 @@ export function EmailTemplateDrawer({
     setDraft((current) => ({ ...current, ...partial }))
   }
 
+  function rememberSelection(target: 'subject' | 'body', el: HTMLInputElement | HTMLTextAreaElement) {
+    selectionRef.current = {
+      target,
+      start: el.selectionStart ?? el.value.length,
+      end: el.selectionEnd ?? el.selectionStart ?? el.value.length,
+    }
+  }
+
   function insertPlaceholder(token: string) {
-    patch({ body: `${draft.body}${draft.body && !draft.body.endsWith('\n') ? ' ' : ''}${token}` })
+    const { target, start, end } = selectionRef.current
+    if (target === 'subject') {
+      const next = `${draft.subject.slice(0, start)}${token}${draft.subject.slice(end)}`
+      patch({ subject: next })
+      const cursor = start + token.length
+      selectionRef.current = { target: 'subject', start: cursor, end: cursor }
+      window.requestAnimationFrame(() => {
+        const input = subjectRef.current
+        if (!input) return
+        input.focus()
+        input.setSelectionRange(cursor, cursor)
+      })
+      return
+    }
+    const next = `${draft.body.slice(0, start)}${token}${draft.body.slice(end)}`
+    patch({ body: next })
+    const cursor = start + token.length
+    selectionRef.current = { target: 'body', start: cursor, end: cursor }
+    window.requestAnimationFrame(() => {
+      const textarea = bodyRef.current
+      if (!textarea) return
+      textarea.focus()
+      textarea.setSelectionRange(cursor, cursor)
+    })
   }
 
   function toggleProject(projectId: string) {
@@ -199,7 +237,7 @@ export function EmailTemplateDrawer({
         className="flex h-full w-[520px] max-w-full flex-col bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
+        <div className="relative border-b border-gray-200 px-6 py-4 pr-12">
           <div>
             <h2 className="text-base font-semibold text-[#041f49]">
               {mode === 'edit' ? 'Edit email template' : 'New email template'}
@@ -210,7 +248,7 @@ export function EmailTemplateDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
             <span className="wm-close text-lg" aria-hidden />
           </button>
@@ -328,11 +366,18 @@ export function EmailTemplateDrawer({
                 Label="Subject *"
                 Hint="Tip: Keep under 60 characters so the full subject shows on mobile."
                 Input={
-                  <WuInput
-                    variant="outlined"
+                  <input
+                    ref={subjectRef}
+                    type="text"
                     value={draft.subject}
-                    onChange={(e) => patch({ subject: e.target.value })}
+                    onChange={(e) => {
+                      patch({ subject: e.target.value })
+                      rememberSelection('subject', e.target)
+                    }}
+                    onSelect={(e) => rememberSelection('subject', e.currentTarget)}
+                    onFocus={(e) => rememberSelection('subject', e.currentTarget)}
                     placeholder="e.g. We want your feedback — {{survey_name}}"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#1B87E6] focus:ring-1 focus:ring-[#1B87E6]"
                   />
                 }
               />
@@ -340,12 +385,18 @@ export function EmailTemplateDrawer({
                 <WuFormGroup
                   Label="Body *"
                   Input={
-                    <WuTextarea
-                      variant="outlined"
+                    <textarea
+                      ref={bodyRef}
                       rows={12}
                       value={draft.body}
-                      onChange={(e) => patch({ body: e.target.value })}
+                      onChange={(e) => {
+                        patch({ body: e.target.value })
+                        rememberSelection('body', e.target)
+                      }}
+                      onSelect={(e) => rememberSelection('body', e.currentTarget)}
+                      onFocus={(e) => rememberSelection('body', e.currentTarget)}
                       placeholder="Write your message. Click placeholders to insert merge fields."
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#1B87E6] focus:ring-1 focus:ring-[#1B87E6]"
                     />
                   }
                 />

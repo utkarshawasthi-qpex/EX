@@ -11,8 +11,17 @@ import {
 } from '@/data/mock-header-notifications'
 import { countPendingApprovals } from '@/data/mock-approvals'
 import { STUDY_FOLDERS } from '@/data/mock-studies'
+import { getProjectById } from '@/data/mock-projects'
 import { getHeaderBreadcrumbs, isExLandingPath } from '@/lib/app-header'
+import {
+  clearApprovalPersonaPreview,
+  getApprovalPersona,
+  getApprovalPersonaSnapshot,
+  isPreviewingAsApprover,
+  subscribeApprovalPersona,
+} from '@/lib/approvalPersona'
 import { getSelectedFolderId, subscribeSelectedFolder } from '@/lib/folderContext'
+import { getSurveyById } from '@/lib/mockDb'
 import { cn } from '@/lib/utils'
 import { useRosterStore } from '@/lib/rosterStore'
 import {
@@ -95,9 +104,17 @@ export function ExAppHeader() {
     SEEDED_HEADER_NOTIFICATIONS,
   )
   const [pendingApprovals, setPendingApprovals] = useState(0)
+  const [dismissedNoticeCount, setDismissedNoticeCount] = useState(0)
 
   useEffect(() => {
     setPendingApprovals(countPendingApprovals())
+  }, [pathname])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const migration = window.localStorage.getItem('ex_migration_banner_dismissed') === '1'
+    const legacy = window.localStorage.getItem('ex_legacy_banner_dismissed') === '1'
+    setDismissedNoticeCount((migration ? 1 : 0) + (legacy ? 1 : 0))
   }, [pathname])
 
   const productMenuRef = useRef<HTMLDivElement>(null)
@@ -115,6 +132,14 @@ export function ExAppHeader() {
     () => '',
   )
 
+  const previewPersonaId = useSyncExternalStore(
+    subscribeApprovalPersona,
+    getApprovalPersonaSnapshot,
+    () => 'utkarsh',
+  )
+  const previewPersona = getApprovalPersona()
+  const previewingAs = previewPersonaId !== 'utkarsh' && isPreviewingAsApprover(previewPersona)
+
   const activeFolderLabel =
     selectedFolderId === 'all-folders'
       ? 'All folders'
@@ -128,15 +153,44 @@ export function ExAppHeader() {
     /^\/lifecycle\/surveys\/[^/]+\/edit/.test(pathname) ||
     /^\/360\/surveys\/[^/]+\/edit/.test(pathname)
 
+  const surveyEditorCrumbs = (() => {
+    if (!isSurveyEditor) return null
+    const parts = pathname.split('/').filter(Boolean)
+    // /lifecycle/surveys/:id/edit or /360/surveys/:id/edit
+    const surveyId = parts[2] ?? ''
+    let projectLabel = 'Project'
+    let projectHref = '/lifecycle'
+    if (pathname.startsWith('/lifecycle/surveys/')) {
+      const survey = getSurveyById(surveyId)
+      const project = survey?.projectId ? getProjectById(survey.projectId) : undefined
+      if (project) {
+        projectLabel = project.name
+        projectHref = `/lifecycle/projects/${project.id}`
+      } else {
+        projectLabel = 'Engineering Pulse'
+        projectHref = '/lifecycle/projects/proj_engineering_pulse'
+      }
+    } else if (pathname.startsWith('/360/surveys/')) {
+      projectLabel =
+        surveyId === 'surv360_review_7' ? 'All-hands Engagement' : 'Engineering Pulse'
+      projectHref =
+        surveyId === 'surv360_review_7'
+          ? '/lifecycle/projects/proj_allhands_engagement'
+          : '/lifecycle/projects/proj_engineering_pulse'
+    }
+    return [
+      { label: activeFolderLabel, href: '/lifecycle' },
+      { label: projectLabel, href: projectHref },
+      { label: surveyCrumb || 'Survey', href: pathname },
+    ]
+  })()
+
   const breadcrumbs = isMigrationWizard
     ? [{ label: 'Architecture Migration', href: '/migration' }]
     : isExLandingPath(pathname) && selectedFolderId === 'all-folders'
       ? [{ label: 'All folders', href: '/lifecycle' }]
-      : isSurveyEditor
-        ? [
-            { label: activeFolderLabel, href: '/lifecycle' },
-            { label: surveyCrumb || 'Survey', href: pathname },
-          ]
+      : surveyEditorCrumbs
+        ? surveyEditorCrumbs
         : getHeaderBreadcrumbs(pathname, activeFolderLabel)
 
   const unreadCount = notifications.filter((item) => item.unread).length
@@ -401,18 +455,35 @@ export function ExAppHeader() {
           </button>
           <WuAppHeaderHelp />
 
+          {dismissedNoticeCount > 0 && (
+            <button
+              type="button"
+              className="hidden items-center gap-1 rounded-full border border-white/30 px-2.5 py-1 text-[11px] text-white/90 transition-colors hover:bg-white hover:text-[#041f49] lg:inline-flex"
+              onClick={() => {
+                window.localStorage.removeItem('ex_migration_banner_dismissed')
+                window.localStorage.removeItem('ex_legacy_banner_dismissed')
+                setDismissedNoticeCount(0)
+                router.push('/lifecycle')
+              }}
+            >
+              You have {dismissedNoticeCount} account notice
+              {dismissedNoticeCount === 1 ? '' : 's'} — view →
+            </button>
+          )}
+
           <button
             type="button"
             className="relative inline-flex items-center gap-1.5 rounded-full border border-white/40 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-white hover:text-[#041f49]"
             onClick={() => router.push('/approvals')}
             aria-label="Approvals"
           >
+            <span className="wm-check-circle text-sm" aria-hidden />
             Approvals
-            {pendingApprovals > 0 && (
+            {pendingApprovals > 0 ? (
               <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[#ffb21a] px-1 text-[10px] font-bold text-[#041f49]">
                 {pendingApprovals}
               </span>
-            )}
+            ) : null}
           </button>
 
           {/* Notification bell + 320px popover */}
@@ -507,7 +578,35 @@ export function ExAppHeader() {
         </section>
       </header>
 
-      {user && !user.isImpersonating && getExRole(user) && (
+      {previewingAs && !user?.isImpersonating ? (
+        <div className="flex w-full items-center justify-between border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-950">
+          <span>
+            Previewing as <strong>{previewPersona.name}</strong>
+            <span className="mx-1.5 text-amber-400">·</span>
+            <span className="font-semibold">{previewPersona.role}</span>
+            <span className="mx-1.5 text-amber-400">·</span>
+            demo mode
+          </span>
+          <button
+            type="button"
+            className="font-medium text-amber-900 underline-offset-2 hover:underline"
+            onClick={() => {
+              clearApprovalPersonaPreview()
+              if (pathname.startsWith('/approvals')) {
+                router.refresh()
+              }
+            }}
+          >
+            Return to my view
+          </button>
+        </div>
+      ) : user &&
+        !user.isImpersonating &&
+        getExRole(user) &&
+        (pathname.startsWith('/approvals') ||
+          pathname.startsWith('/lifecycle/roster') ||
+          pathname.startsWith('/migration') ||
+          pathname.includes('/admin')) ? (
         <div className="flex w-full items-center justify-between border-b border-blue-100 bg-blue-50 px-4 py-1.5 text-xs text-[#041f49]">
           <span>
             Signed in as <strong>{user.name}</strong>
@@ -541,7 +640,7 @@ export function ExAppHeader() {
             Switch role
           </button>
         </div>
-      )}
+      ) : null}
 
       {user?.isImpersonating && (
         <div className="flex w-full items-center justify-between bg-amber-500 px-4 py-2 text-sm text-white">

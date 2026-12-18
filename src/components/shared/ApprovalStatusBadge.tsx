@@ -12,8 +12,8 @@ const STATUS_META: Record<
     className: 'bg-gray-100 text-gray-700',
   },
   pending_approval: {
-    label: 'Pending approval',
-    className: 'bg-amber-100 text-amber-900',
+    label: 'Pending',
+    className: 'bg-amber-100 text-amber-900 whitespace-nowrap',
     icon: 'wm-schedule',
   },
   changes_requested: {
@@ -42,7 +42,7 @@ const STATUS_META: Record<
   closed: {
     label: 'Closed',
     className: 'bg-gray-100 text-gray-600',
-    icon: 'wm-remove',
+    icon: 'wm-check-circle',
   },
   archived: {
     label: 'Archived',
@@ -65,7 +65,7 @@ export function ApprovalStatusBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize',
+        'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium',
         meta.className,
         className,
       )}

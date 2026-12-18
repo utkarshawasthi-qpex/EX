@@ -132,6 +132,9 @@ export default function LifecycleSurveyEditPage() {
 
   const showApprovalRail = mainTab === 'edit' && workspaceTab === 'workspace'
 
+  const needsApprovalBanner =
+    survey.status === 'draft' && requireApproval && mainTab === 'edit'
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gray-100">
       <LifecycleSurveyBuilderChrome
@@ -140,13 +143,32 @@ export default function LifecycleSurveyEditPage() {
         workspaceTab={workspaceTab}
         onWorkspaceTabChange={(tab) => {
           if (tab !== 'workspace') {
-            showToast({ variant: 'info', message: `${tab} (placeholder)` })
+            showToast({ variant: 'info', message: 'Coming soon' })
           }
           setWorkspaceTab(tab)
         }}
         onPreview={() => showToast({ variant: 'info', message: 'Preview opened' })}
         onAddSection={handleAddSection}
       />
+
+      {needsApprovalBanner ? (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-sm text-amber-950">
+          <span className="flex items-center gap-2">
+            <span className="wm-warning text-base text-amber-600" aria-hidden />
+            This survey needs approval before send.
+          </span>
+          <button
+            type="button"
+            className="font-semibold text-amber-900 underline-offset-2 hover:underline"
+            onClick={() => {
+              setWorkspaceTab('workspace')
+              window.dispatchEvent(new CustomEvent('ex-open-submit-approval'))
+            }}
+          >
+            Submit for approval →
+          </button>
+        </div>
+      ) : null}
 
       <div
         className={
@@ -187,11 +209,21 @@ export default function LifecycleSurveyEditPage() {
             <WuText size="sm" as="p" className="max-w-md text-gray-500">
               {mainTab !== 'edit'
                 ? 'This tab is a placeholder in the prototype.'
-                : 'Switch to Workspace to edit questions.'}
+                : workspaceTab === 'workspace'
+                  ? 'Switch to Workspace to edit questions.'
+                  : 'Coming soon'}
             </WuText>
             {mainTab !== 'edit' ? (
               <WuButton variant="secondary" className="mt-4" onClick={() => setMainTab('edit')}>
                 Back to Edit
+              </WuButton>
+            ) : workspaceTab !== 'workspace' ? (
+              <WuButton
+                variant="secondary"
+                className="mt-4"
+                onClick={() => setWorkspaceTab('workspace')}
+              >
+                Back to Workspace
               </WuButton>
             ) : null}
           </div>

@@ -158,7 +158,7 @@ export function EditFolderDrawer({
         className="flex h-full w-[520px] max-w-full flex-col bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
+        <div className="relative border-b border-gray-200 px-6 py-4 pr-12">
           <div>
             <h2 className="text-base font-semibold text-[#041f49]">Edit folder</h2>
             <p className="mt-0.5 text-xs text-gray-500">{folder.name}</p>
@@ -167,7 +167,7 @@ export function EditFolderDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
             <span className="wm-close text-lg" aria-hidden />
           </button>

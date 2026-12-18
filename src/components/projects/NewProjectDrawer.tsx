@@ -267,7 +267,7 @@ export function NewProjectDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
+        <div className="relative border-b border-gray-200 px-6 py-4 pr-12">
           <div>
             <h2 className="text-base font-semibold text-[#041f49]">New project</h2>
             <p className="mt-0.5 text-xs text-gray-500">Folder: {folderLabel}</p>
@@ -276,7 +276,7 @@ export function NewProjectDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
             <span className="wm-close text-lg" aria-hidden />
           </button>

@@ -15,14 +15,13 @@ import {
   DEFAULT_LEGACY_PROJECT,
   MOCK_PROJECTS,
   formatProjectCohortLabel,
+  formatProjectCohortTooltip,
   formatProjectLatestActivity,
   formatProjectOwnerDisplay,
-  formatSurveyBreakdownSummary,
   saveCreatedProject,
   setActiveProjectId,
   type Project,
   type ProjectStatus,
-  type ProjectSurveyBreakdown,
 } from '@/data/mock-projects'
 import {
   appendFolder,
@@ -84,8 +83,18 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
 
 type FolderOption = FolderSelectOption
 
-function surveyBreakdownChips(breakdown: ProjectSurveyBreakdown | undefined) {
-  if (!breakdown) return null
+function SurveyCountCell({ project }: { project: Project }) {
+  const total = project.surveyCount ?? 0
+  if (project.isDefaultLegacy) {
+    return <span className="text-sm text-gray-700">{total} legacy</span>
+  }
+  const breakdown = project.surveyBreakdown
+  const hasNonActive =
+    !!breakdown &&
+    (breakdown.draft > 0 || breakdown.pending > 0 || (breakdown.closed ?? 0) > 0)
+  if (!hasNonActive || !breakdown) {
+    return <span className="text-sm text-gray-700">{total} surveys</span>
+  }
   const items: { key: string; label: string; className: string }[] = []
   if (breakdown.active > 0) {
     items.push({
@@ -115,9 +124,8 @@ function surveyBreakdownChips(breakdown: ProjectSurveyBreakdown | undefined) {
       className: 'bg-slate-100 text-slate-700',
     })
   }
-  if (items.length === 0) return null
   return (
-    <span className="mt-1 flex flex-wrap gap-1">
+    <span className="flex flex-wrap gap-1">
       {items.map((chip) => (
         <span
           key={chip.key}
@@ -133,6 +141,28 @@ function surveyBreakdownChips(breakdown: ProjectSurveyBreakdown | undefined) {
   )
 }
 
+const ACTIVITY_TONE: Record<
+  ReturnType<typeof formatProjectLatestActivity>['tone'],
+  string
+> = {
+  amber: 'text-amber-800',
+  blue: 'text-blue-800',
+  green: 'text-emerald-800',
+  gray: 'text-gray-700',
+}
+
+function LatestActivityCell({ project }: { project: Project }) {
+  const activity = formatProjectLatestActivity(project)
+  return (
+    <div className="min-w-0 leading-tight">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-gray-400">
+        {activity.dimension}
+      </div>
+      <div className={cn('truncate text-sm', ACTIVITY_TONE[activity.tone])}>{activity.value}</div>
+    </div>
+  )
+}
+
 function ProjectStatusSelect({ status }: { status: ProjectStatus }) {
   const [value, setValue] = useState(
     STATUS_OPTIONS.find((option) => option.value === status) ?? STATUS_OPTIONS[0],
@@ -145,7 +175,7 @@ function ProjectStatusSelect({ status }: { status: ProjectStatus }) {
       value={value}
       onSelect={(v) => setValue(v as (typeof STATUS_OPTIONS)[number])}
       variant="outlined"
-      className="min-w-[110px]"
+      className="min-w-[96px] max-w-[112px]"
     />
   )
 }
@@ -235,6 +265,14 @@ export function StudiesListPage() {
   const [hasLegacySurveys] = useState(true)
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false)
   const [migrationBannerDismissed, setMigrationBannerDismissed] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setLegacyBannerDismissed(window.localStorage.getItem('ex_legacy_banner_dismissed') === '1')
+    setMigrationBannerDismissed(
+      window.localStorage.getItem('ex_migration_banner_dismissed') === '1',
+    )
+  }, [])
 
   const realFolderCount = useMemo(
     () => folders.filter((f) => f.value !== 'all-folders').length,
@@ -366,13 +404,18 @@ export function StudiesListPage() {
             >
               <span
                 className={cn(
-                  'block truncate hover:underline',
+                  'flex min-w-0 items-center gap-1.5 truncate hover:underline',
                   row.original.isDefaultLegacy
-                    ? 'font-medium text-gray-800'
+                    ? 'font-medium text-gray-700'
                     : 'font-normal text-blue-700',
                 )}
               >
-                {row.original.name}
+                <span className="truncate">{row.original.name}</span>
+                {row.original.isDefaultLegacy ? (
+                  <span className="shrink-0 rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-600">
+                    Legacy
+                  </span>
+                ) : null}
               </span>
               {row.original.description ? (
                 <span className="mt-0.5 block text-xs text-gray-500">
@@ -387,8 +430,8 @@ export function StudiesListPage() {
       {
         accessorKey: 'owner',
         header: 'Owner',
-        size: 168,
-        minSize: 140,
+        size: 140,
+        minSize: 120,
         cell: ({ row }) => (
           <span className="text-sm text-gray-700">{formatProjectOwnerDisplay(row.original)}</span>
         ),
@@ -396,47 +439,39 @@ export function StudiesListPage() {
       {
         accessorKey: 'cohortLabel',
         header: 'Cohort',
-        size: 150,
-        minSize: 120,
+        size: 120,
+        minSize: 100,
         cell: ({ row }) => (
-          <span className="text-sm text-gray-700">{formatProjectCohortLabel(row.original)}</span>
+          <span
+            className="text-sm text-gray-700"
+            title={formatProjectCohortTooltip(row.original)}
+          >
+            {formatProjectCohortLabel(row.original)}
+          </span>
         ),
       },
       {
         accessorKey: 'surveyCount',
         header: 'Surveys',
-        size: 160,
-        minSize: 130,
-        cell: ({ row }) => {
-          const summary = formatSurveyBreakdownSummary(row.original)
-          return (
-            <div className="min-w-0">
-              <span className="text-sm text-gray-800" title={summary}>
-                {summary}
-              </span>
-              {surveyBreakdownChips(row.original.surveyBreakdown)}
-            </div>
-          )
-        },
+        size: 130,
+        minSize: 110,
+        cell: ({ row }) => <SurveyCountCell project={row.original} />,
       },
       {
         accessorKey: 'latestActivity',
         header: 'Latest activity',
-        size: 150,
-        minSize: 120,
-        cell: ({ row }) => (
-          <span className="text-sm text-gray-700">
-            {formatProjectLatestActivity(row.original)}
-          </span>
-        ),
+        size: 130,
+        minSize: 110,
+        cell: ({ row }) => <LatestActivityCell project={row.original} />,
       },
       {
         accessorKey: 'status',
         header: 'Status',
-        size: 132,
-        minSize: 132,
+        size: 112,
+        minSize: 100,
+        maxSize: 120,
         cell: ({ row }) => (
-          <div className="min-w-[120px] pr-2">
+          <div className="min-w-0 pr-1">
             <ProjectStatusSelect status={row.original.status} />
           </div>
         ),
@@ -444,11 +479,12 @@ export function StudiesListPage() {
       {
         accessorKey: 'id',
         id: 'actions',
-        header: ' ',
-        size: 200,
-        minSize: 200,
-        maxSize: 220,
+        header: 'Actions',
+        size: 160,
+        minSize: 140,
+        maxSize: 180,
         cellAlign: 'right',
+        headerAlign: 'right',
         enableSorting: false,
         cell: ({ row }) => (
           <ProjectRowActions
@@ -479,7 +515,10 @@ export function StudiesListPage() {
             </Link>
             <button
               type="button"
-              onClick={() => setMigrationBannerDismissed(true)}
+              onClick={() => {
+                setMigrationBannerDismissed(true)
+                window.localStorage.setItem('ex_migration_banner_dismissed', '1')
+              }}
               className="text-white/80 hover:text-white"
             >
               Dismiss
@@ -500,7 +539,10 @@ export function StudiesListPage() {
           <div className="flex shrink-0 items-center gap-3 text-xs font-medium">
             <button
               type="button"
-              onClick={() => setLegacyBannerDismissed(true)}
+              onClick={() => {
+                setLegacyBannerDismissed(true)
+                window.localStorage.setItem('ex_legacy_banner_dismissed', '1')
+              }}
               className="text-gray-600 hover:text-gray-900 hover:underline"
             >
               Dismiss
@@ -605,8 +647,9 @@ export function StudiesListPage() {
         ) : (
           <div
             className={cn(
-              'w-full min-w-0 [&_table]:w-full [&_th]:px-3 [&_td]:px-3',
-              showDefaultLegacyRow && '[&_tbody_tr:first-child]:!bg-gray-100/90',
+              'w-full min-w-0 overflow-x-hidden [&_table]:w-full [&_th]:px-2 [&_td]:px-2',
+              showDefaultLegacyRow &&
+                '[&_tbody_tr:first-child]:!bg-gray-100/90 [&_tbody_tr:first-child]:text-gray-600 [&_tbody_tr:first-child+tr]:border-t-2 [&_tbody_tr:first-child+tr]:border-gray-200',
             )}
           >
             <WuTable

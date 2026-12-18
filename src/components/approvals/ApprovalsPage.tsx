@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { format } from 'date-fns'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { IWuTabItem, IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { ApprovalStatusBadge } from '@/components/shared/ApprovalStatusBadge'
@@ -15,6 +15,12 @@ import {
   type ApprovalQueueItem,
 } from '@/data/mock-approvals'
 import type { SurveyStatus } from '@/types'
+import {
+  getApprovalPersonaSnapshot,
+  setApprovalPersona,
+  subscribeApprovalPersona,
+  type ApprovalPersona,
+} from '@/lib/approvalPersona'
 import { cn } from '@/lib/utils'
 
 const WuButton = dynamic(
@@ -44,7 +50,7 @@ const WuTable = dynamic(
 
 type QueueTab = 'pending' | 'approved' | 'changes_requested' | 'all'
 
-type PersonaOption = (typeof APPROVAL_PERSONAS)[number]
+type PersonaOption = ApprovalPersona
 
 const PERSONA_OPTIONS: PersonaOption[] = [...APPROVAL_PERSONAS].sort((a, b) => {
   const order = ['utkarsh', 'hannah', 'vikram'] as const
@@ -100,10 +106,14 @@ function ApprovalReviewDrawer({ item, onClose, onApprove, onRequestChanges, busy
   const { showToast } = useWuShowToast()
   const [showChanges, setShowChanges] = useState(false)
   const [changeReason, setChangeReason] = useState('')
+  const [confirmApprove, setConfirmApprove] = useState(false)
+  const [confirmChanges, setConfirmChanges] = useState(false)
 
   useEffect(() => {
     setShowChanges(false)
     setChangeReason('')
+    setConfirmApprove(false)
+    setConfirmChanges(false)
   }, [item.id])
 
   return (
@@ -118,8 +128,8 @@ function ApprovalReviewDrawer({ item, onClose, onApprove, onRequestChanges, busy
         className="flex h-full w-[600px] max-w-full flex-col bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
-          <div className="min-w-0 pr-4">
+        <div className="relative border-b border-gray-200 px-6 py-4 pr-12">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-[#041f49]">{item.itemName}</h2>
               <KindBadge kind={item.kind} />
@@ -132,7 +142,7 @@ function ApprovalReviewDrawer({ item, onClose, onApprove, onRequestChanges, busy
             type="button"
             onClick={onClose}
             aria-label="Close review drawer"
-            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
           >
             <span className="wm-close text-lg" aria-hidden />
           </button>
@@ -191,38 +201,100 @@ function ApprovalReviewDrawer({ item, onClose, onApprove, onRequestChanges, busy
               </label>
             )}
 
-            <div className="mt-4 flex flex-wrap gap-2">
-              <WuButton
-                variant="primary"
-                disabled={busy}
-                className="!bg-green-600 !border-green-600 hover:!bg-green-700"
-                onClick={onApprove}
-              >
-                {busy ? 'Saving...' : 'Approve'}
-              </WuButton>
-              <WuButton
-                variant="secondary"
-                disabled={busy}
-                className={cn(
-                  '!border-orange-300 !text-orange-900',
-                  showChanges && '!bg-orange-50',
-                )}
-                onClick={() => {
-                  if (!showChanges) {
-                    setShowChanges(true)
-                    return
-                  }
-                  const reason = changeReason.trim()
-                  if (!reason) return
-                  onRequestChanges(reason)
-                }}
-              >
-                {showChanges ? 'Send change request' : 'Request changes'}
-              </WuButton>
-              <WuButton variant="secondary" disabled={busy} onClick={onClose}>
-                Cancel
-              </WuButton>
-            </div>
+            {confirmApprove && (
+              <div className="mt-4 rounded-md border border-green-200 bg-green-50 px-3 py-3 text-sm text-green-950">
+                <p>
+                  Approve &apos;{item.itemName}&apos;? {item.submittedBy} will be notified.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <WuButton
+                    variant="primary"
+                    size="sm"
+                    disabled={busy}
+                    className="!bg-green-600 !border-green-600 hover:!bg-green-700"
+                    onClick={onApprove}
+                  >
+                    {busy ? 'Saving...' : 'Confirm approve'}
+                  </WuButton>
+                  <WuButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setConfirmApprove(false)}
+                  >
+                    Back
+                  </WuButton>
+                </div>
+              </div>
+            )}
+
+            {confirmChanges && (
+              <div className="mt-4 rounded-md border border-orange-200 bg-orange-50 px-3 py-3 text-sm text-orange-950">
+                <p>
+                  Request changes on &apos;{item.itemName}&apos;? {item.submittedBy} will be
+                  notified.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <WuButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    className="!border-orange-300 !bg-orange-100 !text-orange-900"
+                    onClick={() => onRequestChanges(changeReason.trim())}
+                  >
+                    {busy ? 'Saving...' : 'Confirm request'}
+                  </WuButton>
+                  <WuButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setConfirmChanges(false)}
+                  >
+                    Back
+                  </WuButton>
+                </div>
+              </div>
+            )}
+
+            {!confirmApprove && !confirmChanges && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <WuButton
+                  variant="primary"
+                  disabled={busy}
+                  className="!bg-green-600 !border-green-600 hover:!bg-green-700"
+                  onClick={() => setConfirmApprove(true)}
+                >
+                  Approve
+                </WuButton>
+                <WuButton
+                  variant="secondary"
+                  disabled={busy}
+                  className={cn(
+                    '!border-orange-300 !text-orange-900',
+                    showChanges && '!bg-orange-50',
+                  )}
+                  onClick={() => {
+                    if (!showChanges) {
+                      setShowChanges(true)
+                      return
+                    }
+                    if (!changeReason.trim()) {
+                      showToast({
+                        variant: 'error',
+                        message: 'Describe what needs to change before sending.',
+                      })
+                      return
+                    }
+                    setConfirmChanges(true)
+                  }}
+                >
+                  {showChanges ? 'Send change request' : 'Request changes'}
+                </WuButton>
+                <WuButton variant="secondary" disabled={busy} onClick={onClose}>
+                  Cancel
+                </WuButton>
+              </div>
+            )}
           </section>
         </div>
       </div>
@@ -250,11 +322,15 @@ function QueueTable({
   }
 
   return (
-    <WuTable
-      data={rows as unknown[]}
-      columns={columns as unknown as IWuTableColumnDef<unknown>[]}
-      variant="striped"
-    />
+    <div className="w-full min-w-0 overflow-x-hidden [&_table]:w-full [&_th]:px-2 [&_td]:px-2 [&_button]:!opacity-100">
+      <WuTable
+        data={rows as unknown[]}
+        columns={columns as unknown as IWuTableColumnDef<unknown>[]}
+        variant="striped"
+        tableLayout="fixed"
+        className="w-full"
+      />
+    </div>
   )
 }
 
@@ -263,7 +339,15 @@ export function ApprovalsPage() {
   const [queue, setQueue] = useState<ApprovalQueueItem[]>([])
   const [hydrated, setHydrated] = useState(false)
   const [tab, setTab] = useState<QueueTab>('pending')
-  const [persona, setPersona] = useState<PersonaOption>(PERSONA_OPTIONS[0])
+  const personaId = useSyncExternalStore(
+    subscribeApprovalPersona,
+    getApprovalPersonaSnapshot,
+    () => 'utkarsh',
+  )
+  const persona =
+    PERSONA_OPTIONS.find((p) => p.id === personaId) ??
+    PERSONA_OPTIONS.find((p) => p.id === 'utkarsh') ??
+    PERSONA_OPTIONS[0]
   const [allStatusFilter, setAllStatusFilter] = useState(ALL_STATUS_FILTER_OPTIONS[0])
   const [reviewItem, setReviewItem] = useState<ApprovalQueueItem | null>(null)
   const [busy, setBusy] = useState(false)
@@ -378,12 +462,23 @@ export function ApprovalsPage() {
         accessorKey: 'id',
         id: 'actions',
         header: 'Actions',
+        size: 110,
+        minSize: 100,
+        maxSize: 120,
         cellAlign: 'right',
         headerAlign: 'right',
+        enableSorting: false,
         cell: ({ row }) => (
-          <WuButton size="sm" variant="primary" onClick={() => openReview(row.original)}>
-            Review
-          </WuButton>
+          <div className="flex justify-end opacity-100">
+            <WuButton
+              size="sm"
+              variant="primary"
+              className="!opacity-100"
+              onClick={() => openReview(row.original)}
+            >
+              Review
+            </WuButton>
+          </div>
         ),
       },
     ],
@@ -582,7 +677,9 @@ export function ApprovalsPage() {
               data={PERSONA_OPTIONS}
               accessorKey={{ value: 'id', label: 'label' }}
               value={persona}
-              onSelect={(v) => setPersona(v as PersonaOption)}
+              onSelect={(v) => {
+                setApprovalPersona(v as PersonaOption)
+              }}
               variant="outlined"
               className="min-w-[280px]"
             />

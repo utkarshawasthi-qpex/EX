@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { ExHeaderSearch } from '@/components/studies/ExHeaderSearch'
 import {
@@ -10,7 +10,11 @@ import {
   type HeaderNotificationItem,
 } from '@/data/mock-header-notifications'
 import { countPendingApprovals } from '@/data/mock-approvals'
-import { STUDY_FOLDERS } from '@/data/mock-studies'
+import {
+  getFolderListVersion,
+  loadFolders,
+  subscribeFolders,
+} from '@/data/mock-folders'
 import { getProjectById } from '@/data/mock-projects'
 import { getHeaderBreadcrumbs, isExLandingPath } from '@/lib/app-header'
 import {
@@ -20,7 +24,7 @@ import {
   isPreviewingAsApprover,
   subscribeApprovalPersona,
 } from '@/lib/approvalPersona'
-import { getSelectedFolderId, subscribeSelectedFolder } from '@/lib/folderContext'
+import { getSelectedFolderId, setSelectedFolderId, subscribeSelectedFolder } from '@/lib/folderContext'
 import { getSurveyById } from '@/lib/mockDb'
 import { cn } from '@/lib/utils'
 import { useRosterStore } from '@/lib/rosterStore'
@@ -28,6 +32,7 @@ import {
   clearSessionUser,
   getCurrentUser,
   getExRole,
+  isAccountAdmin,
   type AppUser,
 } from '@/lib/userContext'
 import type { IWuAppHeaderAccount } from '@npm-questionpro/wick-ui-lib'
@@ -126,6 +131,12 @@ export function ExAppHeader() {
     () => 'new-folks',
   )
 
+  const folderRevision = useSyncExternalStore(
+    subscribeFolders,
+    getFolderListVersion,
+    () => 0,
+  )
+
   const surveyCrumb = useSyncExternalStore(
     subscribeSurveyBuilderCrumb,
     getSurveyBuilderCrumb,
@@ -140,12 +151,12 @@ export function ExAppHeader() {
   const previewPersona = getApprovalPersona()
   const previewingAs = previewPersonaId !== 'utkarsh' && isPreviewingAsApprover(previewPersona)
 
-  const activeFolderLabel =
-    selectedFolderId === 'all-folders'
-      ? 'All folders'
-      : selectedFolderId === 'new-folks'
-        ? setup.folderName || 'New folks'
-        : (STUDY_FOLDERS.find((f) => f.value === selectedFolderId)?.label ?? 'New folks')
+  const activeFolderLabel = useMemo(() => {
+    if (selectedFolderId === 'all-folders') return 'All folders'
+    if (selectedFolderId === 'new-folks') return setup.folderName || 'New folks'
+    const match = loadFolders().find((folder) => folder.id === selectedFolderId)
+    return match?.name ?? 'New folks'
+  }, [folderRevision, selectedFolderId, setup.folderName])
 
   const isMigrationWizard = pathname.startsWith('/migration')
 
@@ -185,13 +196,29 @@ export function ExAppHeader() {
     ]
   })()
 
-  const breadcrumbs = isMigrationWizard
-    ? [{ label: 'Architecture Migration', href: '/migration' }]
-    : isExLandingPath(pathname) && selectedFolderId === 'all-folders'
-      ? [{ label: 'All folders', href: '/lifecycle' }]
-      : surveyEditorCrumbs
-        ? surveyEditorCrumbs
-        : getHeaderBreadcrumbs(pathname, activeFolderLabel)
+  const accountAdmin = Boolean(user && isAccountAdmin(user))
+
+  const baseBreadcrumbs = pathname.startsWith('/approvals')
+    ? [{ label: 'Approvals', href: '/approvals' }]
+    : isMigrationWizard
+      ? [{ label: 'Architecture Migration', href: '/migration' }]
+      : isExLandingPath(pathname) && selectedFolderId === 'all-folders'
+        ? [{ label: 'All folders', href: '/lifecycle?folder=all-folders' }]
+        : surveyEditorCrumbs
+          ? surveyEditorCrumbs
+          : getHeaderBreadcrumbs(pathname, activeFolderLabel)
+
+  const breadcrumbs =
+    accountAdmin &&
+    selectedFolderId !== 'all-folders' &&
+    !pathname.startsWith('/approvals') &&
+    !isMigrationWizard &&
+    baseBreadcrumbs[0]?.label !== 'All folders'
+      ? [
+          { label: 'All folders', href: '/lifecycle?folder=all-folders' },
+          ...baseBreadcrumbs,
+        ]
+      : baseBreadcrumbs
 
   const unreadCount = notifications.filter((item) => item.unread).length
 
@@ -428,7 +455,12 @@ export function ExAppHeader() {
                   'truncate hover:text-white',
                   index === breadcrumbs.length - 1 ? 'text-white' : 'text-white/70',
                 )}
-                onClick={() => router.push(crumb.href)}
+                onClick={() => {
+                  if (crumb.href.includes('folder=all-folders')) {
+                    setSelectedFolderId('all-folders')
+                  }
+                  router.push(crumb.href)
+                }}
               >
                 {crumb.label}
               </button>
@@ -485,6 +517,41 @@ export function ExAppHeader() {
               </span>
             ) : null}
           </button>
+
+          {user && !user.isImpersonating && (getExRole(user) || previewingAs) ? (
+            <div className="flex items-center gap-1.5">
+              {previewingAs ? (
+                <>
+                  <span className="inline-flex max-w-[200px] items-center truncate rounded-full border border-amber-300/80 bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-950">
+                    Previewing: {previewPersona.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-[11px] font-medium text-white/90 underline-offset-2 hover:underline"
+                    onClick={() => clearApprovalPersonaPreview()}
+                  >
+                    Return to my view
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex items-center rounded-full border border-white/35 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
+                    {getExRole(user)}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-[11px] font-medium text-white/90 underline-offset-2 hover:underline"
+                    onClick={() => {
+                      clearSessionUser()
+                      router.push('/login')
+                    }}
+                  >
+                    Switch role
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
 
           {/* Notification bell + 320px popover */}
           <div ref={notifRef} className="relative">
@@ -577,70 +644,6 @@ export function ExAppHeader() {
           <WuAppHeaderAccount user={headerUser} onLogout={handleLogout} />
         </section>
       </header>
-
-      {previewingAs && !user?.isImpersonating ? (
-        <div className="flex w-full items-center justify-between border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-950">
-          <span>
-            Previewing as <strong>{previewPersona.name}</strong>
-            <span className="mx-1.5 text-amber-400">·</span>
-            <span className="font-semibold">{previewPersona.role}</span>
-            <span className="mx-1.5 text-amber-400">·</span>
-            demo mode
-          </span>
-          <button
-            type="button"
-            className="font-medium text-amber-900 underline-offset-2 hover:underline"
-            onClick={() => {
-              clearApprovalPersonaPreview()
-              if (pathname.startsWith('/approvals')) {
-                router.refresh()
-              }
-            }}
-          >
-            Return to my view
-          </button>
-        </div>
-      ) : user &&
-        !user.isImpersonating &&
-        getExRole(user) &&
-        (pathname.startsWith('/approvals') ||
-          pathname.startsWith('/lifecycle/roster') ||
-          pathname.startsWith('/migration') ||
-          pathname.includes('/admin')) ? (
-        <div className="flex w-full items-center justify-between border-b border-blue-100 bg-blue-50 px-4 py-1.5 text-xs text-[#041f49]">
-          <span>
-            Signed in as <strong>{user.name}</strong>
-            <span className="mx-1.5 text-gray-400">·</span>
-            <span className="font-semibold text-[#1B87E6]">{getExRole(user)}</span>
-            {user.projectName ? (
-              <>
-                <span className="mx-1.5 text-gray-400">·</span>
-                Scope: {user.projectName}
-              </>
-            ) : user.folderName ? (
-              <>
-                <span className="mx-1.5 text-gray-400">·</span>
-                Scope: {user.folderName}
-              </>
-            ) : (
-              <>
-                <span className="mx-1.5 text-gray-400">·</span>
-                Scope: Entire account
-              </>
-            )}
-          </span>
-          <button
-            type="button"
-            className="font-medium text-[#1B87E6] hover:underline"
-            onClick={() => {
-              clearSessionUser()
-              router.push('/login')
-            }}
-          >
-            Switch role
-          </button>
-        </div>
-      ) : null}
 
       {user?.isImpersonating && (
         <div className="flex w-full items-center justify-between bg-amber-500 px-4 py-2 text-sm text-white">

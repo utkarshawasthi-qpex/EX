@@ -4,11 +4,14 @@ import dynamic from 'next/dynamic'
 import { useMemo } from 'react'
 import {
   AUTHORING_MODE_OPTIONS,
+  DISTRIBUTION_MODE_OPTIONS,
   SEND_AUDIENCE_OPTIONS,
   type ProjectAuthoringMode,
+  type ProjectDistributionMode,
   type ProjectPolicy,
   type ProjectSendAudience,
 } from '@/data/mock-projects'
+import { emailTemplatesForProject } from '@/data/mock-email-templates'
 import { getFolderTemplates } from '@/data/mock-folder-templates'
 import { getEmployees } from '@/lib/mockDb'
 
@@ -55,6 +58,7 @@ function pickOption<T extends string>(
 
 export type ProjectPolicyFormProps = {
   folderId: string
+  projectId?: string
   policy: ProjectPolicy
   onChange: (policy: ProjectPolicy) => void
   /** Compact layout for create modal */
@@ -63,11 +67,16 @@ export type ProjectPolicyFormProps = {
 
 export function ProjectPolicyForm({
   folderId,
+  projectId,
   policy,
   onChange,
 }: ProjectPolicyFormProps) {
   const employeeOptions = useMemo(() => toEmployeeOptions(), [])
   const templates = useMemo(() => getFolderTemplates(folderId), [folderId])
+  const emailTemplates = useMemo(
+    () => (projectId ? emailTemplatesForProject(folderId, projectId) : []),
+    [folderId, projectId],
+  )
 
   const ownerOption =
     employeeOptions.find((option) => option.value === policy.ownerEmployeeId) ?? null
@@ -75,6 +84,10 @@ export function ProjectPolicyForm({
     employeeOptions.find((option) => option.value === policy.approverEmployeeId) ?? null
   const authoringOption = pickOption(AUTHORING_MODE_OPTIONS, policy.authoringMode)
   const audienceOption = pickOption(SEND_AUDIENCE_OPTIONS, policy.sendAudience)
+  const distributionOption = pickOption(
+    DISTRIBUTION_MODE_OPTIONS,
+    policy.distributionMode ?? 'browse_and_create',
+  )
 
   function patch(partial: Partial<ProjectPolicy>) {
     onChange({ ...policy, ...partial })
@@ -252,6 +265,48 @@ export function ProjectPolicyForm({
           />
         }
       />
+
+      <WuFormGroup
+        Label="Distribution templates"
+        Hint="Open Projects can browse and create templates in Distribute. Restricted Projects only use templates assigned to this Project."
+        Input={
+          <WuSelect
+            data={DISTRIBUTION_MODE_OPTIONS}
+            accessorKey={{ value: 'value', label: 'label' }}
+            value={distributionOption}
+            onSelect={(value) => {
+              const selected = value as
+                | (typeof DISTRIBUTION_MODE_OPTIONS)[number]
+                | (typeof DISTRIBUTION_MODE_OPTIONS)[number][]
+              const next = Array.isArray(selected) ? selected[0] : selected
+              if (next) patch({ distributionMode: next.value as ProjectDistributionMode })
+            }}
+            variant="outlined"
+            className="min-w-full"
+          />
+        }
+      />
+
+      <div>
+        <WuText size="sm" as="p" className="mb-2 font-medium text-gray-800">
+          Assigned message templates
+        </WuText>
+        {emailTemplates.length === 0 ? (
+          <WuText size="sm" as="p" className="text-gray-500">
+            No folder message templates are assigned to this Project yet. Assign them from folder
+            Admin.
+          </WuText>
+        ) : (
+          <ul className="flex flex-col gap-2 rounded-md border border-gray-100 p-3">
+            {emailTemplates.map((template) => (
+              <li key={template.id} className="text-sm text-gray-800">
+                <span className="font-medium">{template.name}</span>
+                <span className="block text-gray-500">{template.description}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="flex items-center justify-between gap-3 rounded-md border border-gray-100 px-3 py-2">
         <div>

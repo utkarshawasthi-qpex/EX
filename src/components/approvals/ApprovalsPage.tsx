@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import { format } from 'date-fns'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import type { IWuTabItem, IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
+import type { IWuTabItem } from '@npm-questionpro/wick-ui-lib'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { ApprovalStatusBadge } from '@/components/shared/ApprovalStatusBadge'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -41,10 +41,6 @@ const WuText = dynamic(
 )
 const WuTab = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuTab })),
-  { ssr: false },
-)
-const WuTable = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuTable })),
   { ssr: false },
 )
 
@@ -302,14 +298,36 @@ function ApprovalReviewDrawer({ item, onClose, onApprove, onRequestChanges, busy
   )
 }
 
+type QueueColumn =
+  | 'item'
+  | 'kind'
+  | 'project'
+  | 'folder'
+  | 'submittedBy'
+  | 'submittedAt'
+  | 'daysWaiting'
+  | 'approvedAt'
+  | 'requestedAt'
+  | 'status'
+
+function actionLabelForItem(item: ApprovalQueueItem, tab: QueueTab): string {
+  if (tab === 'pending' || item.status === 'pending_approval') return 'Review'
+  if (tab === 'changes_requested' || item.status === 'changes_requested') return 'Reopen'
+  return 'View'
+}
+
 function QueueTable({
   rows,
   columns,
   emptyTitle,
+  tab,
+  onAction,
 }: {
   rows: ApprovalQueueItem[]
-  columns: IWuTableColumnDef<ApprovalQueueItem>[]
+  columns: QueueColumn[]
   emptyTitle: string
+  tab: QueueTab
+  onAction: (item: ApprovalQueueItem) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -321,15 +339,82 @@ function QueueTable({
     )
   }
 
+  const headerLabel: Record<QueueColumn, string> = {
+    item: 'Item',
+    kind: 'Type',
+    project: 'Project',
+    folder: 'Folder',
+    submittedBy: 'Submitted by',
+    submittedAt: 'Submitted',
+    daysWaiting: 'Days waiting',
+    approvedAt: 'Approved on',
+    requestedAt: 'Requested on',
+    status: tab === 'all' ? 'Status' : 'Current status',
+  }
+
   return (
-    <div className="w-full min-w-0 overflow-x-hidden [&_table]:w-full [&_th]:px-2 [&_td]:px-2 [&_button]:!opacity-100">
-      <WuTable
-        data={rows as unknown[]}
-        columns={columns as unknown as IWuTableColumnDef<unknown>[]}
-        variant="striped"
-        tableLayout="fixed"
-        className="w-full"
-      />
+    <div className="w-full min-w-0 overflow-x-auto rounded-md border border-gray-200">
+      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+        <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wide text-gray-500">
+          <tr>
+            {columns.map((col) => (
+              <th key={col} className="whitespace-nowrap px-3 py-2.5 font-semibold">
+                {headerLabel[col]}
+              </th>
+            ))}
+            <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr
+              key={row.id}
+              className={cn(
+                'border-t border-gray-100',
+                index % 2 === 1 ? 'bg-gray-50/60' : 'bg-white',
+              )}
+            >
+              {columns.map((col) => (
+                <td key={col} className="px-3 py-2.5 align-middle text-gray-700">
+                  {col === 'item' ? (
+                    <span className="font-medium text-[#041f49]">{row.itemName}</span>
+                  ) : null}
+                  {col === 'kind' ? <KindBadge kind={row.kind} /> : null}
+                  {col === 'project' ? row.projectName : null}
+                  {col === 'folder' ? row.folderName : null}
+                  {col === 'submittedBy' ? row.submittedBy : null}
+                  {col === 'submittedAt' ? row.submittedAt : null}
+                  {col === 'daysWaiting' ? (
+                    <span
+                      className={cn(
+                        row.daysWaiting >= 2 ? 'font-medium text-amber-800' : 'text-gray-700',
+                      )}
+                    >
+                      {row.daysWaiting}
+                    </span>
+                  ) : null}
+                  {col === 'approvedAt' ? row.approvedAt ?? '—' : null}
+                  {col === 'requestedAt' ? row.requestedAt ?? '—' : null}
+                  {col === 'status' ? (
+                    <ApprovalStatusBadge status={row.status as SurveyStatus} />
+                  ) : null}
+                </td>
+              ))}
+              <td className="px-3 py-2.5 text-right align-middle">
+                <div className="flex justify-end">
+                  <WuButton
+                    size="sm"
+                    variant={actionLabelForItem(row, tab) === 'Review' ? 'primary' : 'secondary'}
+                    onClick={() => onAction(row)}
+                  >
+                    {actionLabelForItem(row, tab)}
+                  </WuButton>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -427,157 +512,40 @@ export function ApprovalsPage() {
 
   const openReview = (item: ApprovalQueueItem) => setReviewItem(item)
 
-  const pendingColumns: IWuTableColumnDef<ApprovalQueueItem>[] = useMemo(
-    () => [
-      {
-        accessorKey: 'itemName',
-        header: 'Item',
-        cell: ({ row }) => (
-          <span className="font-medium text-[#041f49]">{row.original.itemName}</span>
-        ),
-      },
-      {
-        accessorKey: 'kind',
-        header: 'Type',
-        cell: ({ row }) => <KindBadge kind={row.original.kind} />,
-      },
-      { accessorKey: 'projectName', header: 'Project' },
-      { accessorKey: 'folderName', header: 'Folder' },
-      { accessorKey: 'submittedBy', header: 'Submitted by' },
-      { accessorKey: 'submittedAt', header: 'Submitted' },
-      {
-        accessorKey: 'daysWaiting',
-        header: 'Days waiting',
-        cell: ({ row }) => (
-          <span
-            className={cn(
-              row.original.daysWaiting >= 2 ? 'font-medium text-amber-800' : 'text-gray-700',
-            )}
-          >
-            {row.original.daysWaiting}
-          </span>
-        ),
-      },
-      {
-        accessorKey: 'id',
-        id: 'actions',
-        header: 'Actions',
-        size: 110,
-        minSize: 100,
-        maxSize: 120,
-        cellAlign: 'right',
-        headerAlign: 'right',
-        enableSorting: false,
-        cell: ({ row }) => (
-          <div className="flex justify-end opacity-100">
-            <WuButton
-              size="sm"
-              variant="primary"
-              className="!opacity-100"
-              onClick={() => openReview(row.original)}
-            >
-              Review
-            </WuButton>
-          </div>
-        ),
-      },
-    ],
-    [],
-  )
-
-  const approvedColumns: IWuTableColumnDef<ApprovalQueueItem>[] = useMemo(
-    () => [
-      {
-        accessorKey: 'itemName',
-        header: 'Item',
-        cell: ({ row }) => (
-          <span className="font-medium text-[#041f49]">{row.original.itemName}</span>
-        ),
-      },
-      {
-        accessorKey: 'kind',
-        header: 'Type',
-        cell: ({ row }) => <KindBadge kind={row.original.kind} />,
-      },
-      { accessorKey: 'projectName', header: 'Project' },
-      { accessorKey: 'submittedBy', header: 'Submitted by' },
-      { accessorKey: 'approvedAt', header: 'Approved on' },
-      {
-        accessorKey: 'status',
-        header: 'Current status',
-        cell: ({ row }) => <ApprovalStatusBadge status={row.original.status as SurveyStatus} />,
-      },
-    ],
-    [],
-  )
-
-  const changesColumns: IWuTableColumnDef<ApprovalQueueItem>[] = useMemo(
-    () => [
-      {
-        accessorKey: 'itemName',
-        header: 'Item',
-        cell: ({ row }) => (
-          <span className="font-medium text-[#041f49]">{row.original.itemName}</span>
-        ),
-      },
-      {
-        accessorKey: 'kind',
-        header: 'Type',
-        cell: ({ row }) => <KindBadge kind={row.original.kind} />,
-      },
-      { accessorKey: 'projectName', header: 'Project' },
-      { accessorKey: 'submittedBy', header: 'Submitted by' },
-      { accessorKey: 'requestedAt', header: 'Requested on' },
-      {
-        accessorKey: 'status',
-        header: 'Current status',
-        cell: ({ row }) => <ApprovalStatusBadge status={row.original.status as SurveyStatus} />,
-      },
-    ],
-    [],
-  )
-
-  const allColumns: IWuTableColumnDef<ApprovalQueueItem>[] = useMemo(
-    () => [
-      {
-        accessorKey: 'itemName',
-        header: 'Item',
-        cell: ({ row }) => (
-          <span className="font-medium text-[#041f49]">{row.original.itemName}</span>
-        ),
-      },
-      {
-        accessorKey: 'kind',
-        header: 'Type',
-        cell: ({ row }) => <KindBadge kind={row.original.kind} />,
-      },
-      { accessorKey: 'projectName', header: 'Project' },
-      { accessorKey: 'folderName', header: 'Folder' },
-      { accessorKey: 'submittedBy', header: 'Submitted by' },
-      { accessorKey: 'submittedAt', header: 'Submitted' },
-      {
-        accessorKey: 'status',
-        header: 'Status',
-        cell: ({ row }) => <ApprovalStatusBadge status={row.original.status as SurveyStatus} />,
-      },
-      {
-        accessorKey: 'id',
-        id: 'actions',
-        header: 'Actions',
-        cellAlign: 'right',
-        headerAlign: 'right',
-        cell: ({ row }) =>
-          row.original.status === 'pending_approval' ? (
-            <WuButton size="sm" variant="primary" onClick={() => openReview(row.original)}>
-              Review
-            </WuButton>
-          ) : (
-            <span className="text-xs text-gray-400">—</span>
-          ),
-      },
-    ],
-    [],
-  )
+  const pendingColumns: QueueColumn[] = [
+    'item',
+    'kind',
+    'project',
+    'folder',
+    'submittedBy',
+    'submittedAt',
+    'daysWaiting',
+  ]
+  const approvedColumns: QueueColumn[] = [
+    'item',
+    'kind',
+    'project',
+    'submittedBy',
+    'approvedAt',
+    'status',
+  ]
+  const changesColumns: QueueColumn[] = [
+    'item',
+    'kind',
+    'project',
+    'submittedBy',
+    'requestedAt',
+    'status',
+  ]
+  const allColumns: QueueColumn[] = [
+    'item',
+    'kind',
+    'project',
+    'folder',
+    'submittedBy',
+    'submittedAt',
+    'status',
+  ]
 
   const tabs: IWuTabItem[] = useMemo(
     () => [
@@ -585,14 +553,26 @@ export function ApprovalsPage() {
         value: 'pending',
         Trigger: `Pending (${personaQueue.filter((r) => r.status === 'pending_approval').length})`,
         Content: (
-          <QueueTable rows={pendingRows} columns={pendingColumns} emptyTitle="No pending approvals" />
+          <QueueTable
+            rows={pendingRows}
+            columns={pendingColumns}
+            emptyTitle="No pending approvals"
+            tab="pending"
+            onAction={openReview}
+          />
         ),
       },
       {
         value: 'approved',
         Trigger: 'Approved',
         Content: (
-          <QueueTable rows={approvedRows} columns={approvedColumns} emptyTitle="No approved items" />
+          <QueueTable
+            rows={approvedRows}
+            columns={approvedColumns}
+            emptyTitle="No approved items"
+            tab="approved"
+            onAction={openReview}
+          />
         ),
       },
       {
@@ -603,6 +583,8 @@ export function ApprovalsPage() {
             rows={changesRows}
             columns={changesColumns}
             emptyTitle="No change requests"
+            tab="changes_requested"
+            onAction={openReview}
           />
         ),
       },
@@ -624,23 +606,18 @@ export function ApprovalsPage() {
                 className="min-w-[200px]"
               />
             </div>
-            <QueueTable rows={allRows} columns={allColumns} emptyTitle="No items match this filter" />
+            <QueueTable
+              rows={allRows}
+              columns={allColumns}
+              emptyTitle="No items match this filter"
+              tab="all"
+              onAction={openReview}
+            />
           </div>
         ),
       },
     ],
-    [
-      allColumns,
-      allRows,
-      allStatusFilter,
-      approvedColumns,
-      approvedRows,
-      changesColumns,
-      changesRows,
-      pendingColumns,
-      pendingRows,
-      personaQueue,
-    ],
+    [allRows, allStatusFilter, approvedRows, changesRows, pendingRows, personaQueue],
   )
 
   if (!hydrated) {

@@ -13,6 +13,9 @@ export function formatRelativeDate(date: string | Date): string {
 }
 
 export function truncate(str: string, maxLength: number): string {
-  if (str.length <= maxLength) return str;
-  return str.slice(0, maxLength) + '…';
+  if (str.length <= maxLength) return str
+  const sliced = str.slice(0, maxLength)
+  const lastSpace = sliced.lastIndexOf(' ')
+  const base = lastSpace >= Math.floor(maxLength * 0.5) ? sliced.slice(0, lastSpace) : sliced
+  return `${base.trimEnd()}…`
 }

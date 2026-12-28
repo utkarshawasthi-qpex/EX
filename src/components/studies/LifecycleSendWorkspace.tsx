@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import type { IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
@@ -24,6 +24,17 @@ import {
 import { preventModalDismiss } from '@/lib/modalProps'
 import { useRosterStore } from '@/lib/rosterStore'
 import { cn } from '@/lib/utils'
+import {
+  assignedFolderTemplates,
+  canBrowseFolderLibrary,
+  canCreateDistributeTemplates,
+  employeesForProjectAudience,
+  folderLibraryTemplates,
+  folderTemplateToLifecycle,
+  resolveLifecycleProject,
+  sendAudienceLabel,
+} from '@/lib/distributionAccess'
+import type { Project } from '@/data/mock-projects'
 import { getEmployeeDisplayName } from '@/data/mock-employee-directory'
 import {
   LIFECYCLE_FROM_OPTIONS,
@@ -207,6 +218,13 @@ export function LifecycleSendWorkspace({
 }) {
   const { showToast } = useWuShowToast()
   const { employees, savedFilters } = useRosterStore()
+  const [project, setProject] = useState<Project | undefined>(undefined)
+  const sendEmployees = useMemo(
+    () => employeesForProjectAudience(employees, project),
+    [employees, project],
+  )
+  const canCreateTemplates = canCreateDistributeTemplates(project)
+  const canBrowseFolder = canBrowseFolderLibrary(project)
   const [section, setSection] = useState<WorkspaceSection>('invitations')
   const [inviteType, setInviteType] = useState<MailSelectOption>(LIFECYCLE_INVITE_TYPES[0])
   const [fromOptions, setFromOptions] = useState<MailSelectOption[]>(LIFECYCLE_FROM_OPTIONS)
@@ -223,7 +241,7 @@ export function LifecycleSendWorkspace({
   const [editEmail, setEditEmail] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
   const [templates, setTemplates] = useState<LifecycleMailTemplate[]>(LIFECYCLE_MAIL_TEMPLATES)
-  const [templateKind, setTemplateKind] = useState<LifecycleTemplateKind>('survey')
+  const [templateKind, setTemplateKind] = useState<LifecycleTemplateKind>('assigned')
   const [templateQuery, setTemplateQuery] = useState('')
   const [previewTemplate, setPreviewTemplate] = useState<LifecycleMailTemplate | null>(null)
   const [newTemplateOpen, setNewTemplateOpen] = useState(false)
@@ -268,27 +286,51 @@ export function LifecycleSendWorkspace({
   const [credits, setCredits] = useState(INITIAL_LIFECYCLE_SEND_CREDITS)
   const paidDeliveryLocked = credits <= 0
 
+  useEffect(() => {
+    const nextProject = resolveLifecycleProject(surveyId)
+    setProject(nextProject)
+    const assigned = assignedFolderTemplates(nextProject).map((row) =>
+      folderTemplateToLifecycle(row, 'assigned'),
+    )
+    const folder = folderLibraryTemplates(nextProject).map((row) =>
+      folderTemplateToLifecycle(row, 'folder'),
+    )
+    const local = LIFECYCLE_MAIL_TEMPLATES.filter(
+      (template) => template.kind === 'survey' || template.kind === 'sms' || template.kind === 'slack',
+    )
+    setTemplates([...assigned, ...local, ...folder])
+    setTemplateKind('assigned')
+    const invite =
+      assigned.find((template) => /invite/i.test(template.templateType) || /invite/i.test(template.name)) ??
+      assigned[0]
+    if (invite) {
+      setSelectedTemplateId(invite.id)
+      if (invite.subject) setEmailSubject(invite.subject)
+      setEmailBody(toEditorHtml(invite.body))
+    }
+  }, [surveyId])
+
   const selectedDeployment = deployments.find((deployment) => deployment.id === selectedDeploymentId) ?? deployments[0]
   const deploymentPeople = useMemo(() => {
     const ids = new Set(selectedDeployment?.invitedEmployeeIds ?? [])
-    const pool = ids.size > 0 ? employees.filter((employee) => ids.has(employee.id)) : employees
+    const pool = ids.size > 0 ? sendEmployees.filter((employee) => ids.has(employee.id)) : sendEmployees
     return pool.map((employee) => ({
       id: employee.id,
       name: getEmployeeDisplayName(employee),
       email: employee.email,
     }))
-  }, [employees, selectedDeployment])
+  }, [sendEmployees, selectedDeployment])
 
   const inviteRecipients = useMemo(
     () =>
-      employees
+      sendEmployees
         .filter((employee) => selectedRecipientIds.includes(employee.id))
         .map((employee) => ({
           id: employee.id,
           name: getEmployeeDisplayName(employee),
           email: employee.email,
         })),
-    [employees, selectedRecipientIds],
+    [sendEmployees, selectedRecipientIds],
   )
 
   const recipients = inviteRecipients
@@ -301,8 +343,11 @@ export function LifecycleSendWorkspace({
   const composeTemplates = templates.filter((template) => {
     if (primaryMode === 'sms') return template.kind === 'sms'
     if (primaryMode === 'slack') return template.kind === 'slack'
-    return template.kind === 'survey' || template.kind === 'global'
-  })
+    if (template.kind === 'assigned') return true
+    if (template.kind === 'survey') return canCreateTemplates
+    if (template.kind === 'folder') return canBrowseFolder
+    return false
+  }).filter((template, index, list) => list.findIndex((item) => item.id === template.id) === index)
   const templateOptions = composeTemplates.map((template) => ({ value: template.id, label: template.name }))
   const selectedTemplate =
     composeTemplates.find((template) => template.id === selectedTemplateId) ?? composeTemplates[0] ?? null
@@ -325,12 +370,20 @@ export function LifecycleSendWorkspace({
       )
     })
   }, [templateKind, templateQuery, templates])
-  const templateKindOptions = LIFECYCLE_TEMPLATE_TABS.map((tab) => ({
+  const templateKindOptions = LIFECYCLE_TEMPLATE_TABS.filter((tab) => {
+    if (tab.id === 'survey') return canCreateTemplates
+    if (tab.id === 'folder') return canBrowseFolder
+    return tab.id !== 'global'
+  }).map((tab) => ({
     value: tab.id,
     label: tab.label,
   }))
   const selectedTemplateKind =
     templateKindOptions.find((option) => option.value === templateKind) ?? templateKindOptions[0]
+  const canCreateOnCurrentTab =
+    templateKind === 'sms' ||
+    templateKind === 'slack' ||
+    (templateKind === 'survey' && canCreateTemplates)
   const deploymentOptions = deployments.map((deployment) => ({
     value: deployment.id,
     label: lifecycleDeploymentLabel(deployment),
@@ -366,14 +419,20 @@ export function LifecycleSendWorkspace({
     if (next === 'invitations') {
       setInviteType(LIFECYCLE_INVITE_TYPES[0])
       setDeliveryModes(['email'])
-      const template = templates.find((item) => item.id === 'tpl_survey_invite') ?? templates[0]
+      const template =
+        templates.find((item) => item.kind === 'assigned' && /invite/i.test(item.templateType)) ??
+        templates.find((item) => item.id === 'tpl_survey_invite') ??
+        templates[0]
       if (template) applyTemplate(template)
       return
     }
     if (next !== 'reminders') return
     setInviteType(LIFECYCLE_REMINDER_TYPES[0])
     setDeliveryModes(['email'])
-    const template = templates.find((item) => item.id === 'tpl_survey_reminder') ?? templates[0]
+    const template =
+      templates.find((item) => item.kind === 'assigned' && /reminder/i.test(item.templateType)) ??
+      templates.find((item) => item.id === 'tpl_survey_reminder') ??
+      templates[0]
     if (template) applyTemplate(template)
   }
 
@@ -664,7 +723,7 @@ export function LifecycleSendWorkspace({
     ),
     toField: (
       <RecipientPicker
-        employees={employees}
+        employees={sendEmployees}
         selectedIds={selectedRecipientIds}
         onChange={setSelectedRecipientIds}
         groups={savedFilters}
@@ -1055,7 +1114,16 @@ export function LifecycleSendWorkspace({
   )
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-white">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
+      {project ? (
+        <div className="border-b border-gray-200 bg-[#f8fafc] px-6 py-2 text-xs text-gray-600">
+          {project.name}: send audience is {sendAudienceLabel(project)}.
+          {project.policy.distributionMode === 'assigned_only'
+            ? ' This Project can use assigned message templates only.'
+            : ' This Project can browse and create message templates.'}
+        </div>
+      ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       <aside className="w-52 shrink-0 overflow-y-auto border-r border-gray-200 bg-[#f3f4f6] py-2">
         {NAV.map((item) => {
           const isActive = section === item.id
@@ -1171,11 +1239,11 @@ export function LifecycleSendWorkspace({
           {section === 'templates' ? (
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
               <div className="mb-8 flex items-center gap-4">
-                {templateKind === 'global' ? null : (
+                {canCreateOnCurrentTab ? (
                   <WuButton variant="primary" onClick={() => setNewTemplateOpen(true)}>
                     + New template
                   </WuButton>
-                )}
+                ) : null}
                 <div className="ml-auto flex items-center gap-3">
                   <div className="w-52">
                     <WuInput
@@ -1213,19 +1281,21 @@ export function LifecycleSendWorkspace({
                   title={
                     templateQuery.trim()
                       ? 'No templates match this search'
-                      : templateKind === 'global'
-                        ? 'No global templates'
+                      : templateKind === 'assigned'
+                        ? 'No templates assigned to this Project'
                         : 'No templates in this category'
                   }
                   description={
                     templateQuery.trim()
                       ? 'Try another search or category.'
-                      : templateKind === 'global'
-                        ? 'Save an email template as Global to reuse it across surveys.'
-                        : 'Create a template to reuse for invitations and reminders.'
+                      : templateKind === 'assigned'
+                        ? 'Ask a Folder Admin to assign message templates to this Project.'
+                        : templateKind === 'folder'
+                          ? 'Folder message templates live in the folder library.'
+                          : 'Create a template to reuse for invitations and reminders.'
                   }
                   action={
-                    templateQuery.trim() || templateKind === 'global' ? undefined : (
+                    templateQuery.trim() || !canCreateOnCurrentTab ? undefined : (
                       <WuButton variant="primary" onClick={() => setNewTemplateOpen(true)}>
                         + New template
                       </WuButton>
@@ -1353,6 +1423,7 @@ export function LifecycleSendWorkspace({
           ) : null}
         </div>
       </section>
+      </div>
 
       <WuModal
         open={selectedBatch != null}
@@ -1798,7 +1869,7 @@ export function LifecycleSendWorkspace({
         onOpenChange={setScheduleOpen}
         dueDate={null}
         initial={editingRule}
-        templates={templates}
+        templates={composeTemplates.length > 0 ? composeTemplates : templates}
         subjectCount={deploymentPeople.length}
         evaluatorCount={0}
         employeeCount={deploymentPeople.length}
@@ -1849,13 +1920,13 @@ export function LifecycleSendWorkspace({
 
       <LifecycleNewTemplateModal
         open={newTemplateOpen}
-        kind={templateKind === 'global' ? 'survey' : templateKind}
+        kind={templateKind === 'sms' || templateKind === 'slack' ? templateKind : 'survey'}
         onOpenChange={setNewTemplateOpen}
         onInvalid={(message) => showToast({ variant: 'info', message })}
         onSave={(created) => {
           setTemplates((current) => [created, ...current])
           setNewTemplateOpen(false)
-          if (created.kind === 'global') setTemplateKind('global')
+          setTemplateKind(created.kind)
           showToast({ variant: 'success', message: 'Template saved' })
         }}
       />

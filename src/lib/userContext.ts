@@ -166,6 +166,15 @@ export function canAccessAdminTab(user: AppUser = getCurrentUser()): boolean {
   return canManageFolder(user)
 }
 
+/** Account Admin sets the folder envelope: capabilities and who is Folder Admin. */
+export function canSetFolderCapabilities(user: AppUser = getCurrentUser()): boolean {
+  return isAccountAdmin(user)
+}
+
+export function canAssignFolderAdmins(user: AppUser = getCurrentUser()): boolean {
+  return isAccountAdmin(user)
+}
+
 export function isAdminContext(): boolean {
   const user = getCurrentUser()
   if (user.isImpersonating) return false

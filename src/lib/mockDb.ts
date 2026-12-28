@@ -198,9 +198,14 @@ export function getSurveys(filters?: {
   })
 }
 
+const SURVEY_ID_ALIASES: Record<string, string> = {
+  surv_draft_eng_pulse: 'surv_engineering_trust_check',
+}
+
 export function getSurveyById(id: ID): LifecycleSurvey | undefined {
+  const resolved = SURVEY_ID_ALIASES[id] ?? id
   return applySurveyOverrides([...getCreatedSurveys(), ...mockSurveys]).find(
-    (survey) => survey.id === id,
+    (survey) => survey.id === resolved || survey.id === id,
   )
 }
 

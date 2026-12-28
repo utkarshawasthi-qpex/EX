@@ -262,7 +262,7 @@ export const mockSurveys: LifecycleSurvey[] = [
     },
   },
   {
-    id: 'surv_draft_eng_pulse',
+    id: 'surv_engineering_trust_check',
     title: 'Engineering trust check',
     type: 'engagement',
     status: 'draft',

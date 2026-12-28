@@ -29,7 +29,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     email: 'utkarsh.awasthi@questionpro.com',
     password: DEMO_PASSWORD,
     role: 'Account Admin',
-    sees: 'All folders, account-wide projects, migration, and every Admin surface',
+    sees: 'All folders, default landing page, migration, and every Admin surface',
     homePath: '/lifecycle?folder=all-folders',
   },
   {
@@ -38,7 +38,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     email: 'hannah.lee@questionpro.example',
     password: DEMO_PASSWORD,
     role: 'Folder Admin',
-    sees: 'New folks folder — projects, Share folder, Admin tab, employee list',
+    sees: 'New folks folder — projects, Share folder, Admin tab within Account Admin permissions, employee list',
     homePath: '/lifecycle',
     folderId: 'new-folks',
     folderName: 'New folks',

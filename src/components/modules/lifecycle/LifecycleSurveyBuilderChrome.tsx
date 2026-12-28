@@ -56,6 +56,7 @@ type LifecycleSurveyBuilderChromeProps = {
   subTab?: string
   onSubTabChange?: (id: string) => void
   subTabActions?: ReactNode
+  distributeLocked?: boolean
 }
 
 export function LifecycleSurveyBuilderChrome({
@@ -69,27 +70,34 @@ export function LifecycleSurveyBuilderChrome({
   subTab,
   onSubTabChange,
   subTabActions,
+  distributeLocked = false,
 }: LifecycleSurveyBuilderChromeProps) {
   const showCustomSubnav = mainTab !== 'edit' && Boolean(subTabs?.length)
 
   return (
     <div className="sticky top-0 z-10 border-b border-gray-200 bg-white">
       <nav className="flex items-center gap-6 px-6">
-        {MAIN_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onMainTabChange(tab.id)}
-            className={cn(
-              'border-b-2 py-3 text-sm font-medium transition-colors',
-              mainTab === tab.id
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-gray-600 hover:text-gray-900',
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+        {MAIN_TABS.map((tab) => {
+          const locked = tab.id === 'distribute' && distributeLocked
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              title={locked ? 'Available after approval' : undefined}
+              onClick={() => onMainTabChange(tab.id)}
+              className={cn(
+                'inline-flex items-center gap-1 border-b-2 py-3 text-sm font-medium transition-colors',
+                mainTab === tab.id
+                  ? 'border-blue-600 text-blue-700'
+                  : 'border-transparent text-gray-600 hover:text-gray-900',
+                locked && 'text-gray-500',
+              )}
+            >
+              {tab.label}
+              {locked ? <span className="wm-lock text-sm leading-none" aria-hidden /> : null}
+            </button>
+          )
+        })}
       </nav>
 
       {mainTab === 'edit' ? (

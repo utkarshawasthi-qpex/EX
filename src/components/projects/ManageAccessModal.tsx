@@ -15,6 +15,8 @@ import {
   type FolderCapabilitiesState,
 } from '@/data/mock-folder-admin'
 import { MOCK_PROJECTS } from '@/data/mock-projects'
+import { loadFolders } from '@/data/mock-folders'
+import { canAssignFolderAdmins, canSetFolderCapabilities } from '@/lib/userContext'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuButton })),
@@ -73,6 +75,8 @@ export function ManageAccessModal({
   onOpenChange,
 }: ManageAccessModalProps) {
   const { showToast } = useWuShowToast()
+  const canInviteFolderAdmins = canAssignFolderAdmins()
+  const canEditCapabilities = canSetFolderCapabilities()
   const [folderAdmins, setFolderAdmins] = useState<AdminUserEntry[]>([])
   const [projectAdmins, setProjectAdmins] = useState<AdminUserEntry[]>([])
   const [capabilities, setCapabilities] = useState<FolderCapabilitiesState | null>(null)
@@ -100,12 +104,15 @@ export function ManageAccessModal({
 
   useEffect(() => {
     if (!open) return
+    const folder =
+      loadFolders().find((item) => item.name === folderName) ??
+      loadFolders().find((item) => item.id === 'new-folks')
     setFolderAdmins(loadFolderAdmins())
     setProjectAdmins(loadProjectAdmins())
-    setCapabilities(loadFolderCapabilities())
+    setCapabilities(folder?.capabilities ?? loadFolderCapabilities())
     setShowFolderForm(false)
     setShowProjectForm(false)
-  }, [open])
+  }, [open, folderName])
 
   const groupedProjectAdmins = useMemo(() => {
     const groups = new Map<string, AdminUserEntry[]>()
@@ -215,8 +222,9 @@ export function ManageAccessModal({
             Manage access — {folderName === 'All folders' ? 'New folks' : folderName}
           </div>
           <p className="mt-1 text-xs font-normal text-gray-500">
-            Add Folder Admins and Project Admins. For Account-level access, use the Organization
-            settings.
+            {canInviteFolderAdmins
+              ? 'Account Admin assigns Folder Admins. Folder Admins assign Project Admins.'
+              : 'Assign Project Admins for this folder. Folder Admins are assigned by Account Admin.'}
           </p>
         </div>
       </WuModalHeader>
@@ -257,18 +265,20 @@ export function ManageAccessModal({
                           <div className="truncate text-xs text-gray-500">{admin.email}</div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFolderAdmin(admin.id, admin.name)}
-                        className="shrink-0 text-xs font-medium text-red-600 hover:underline"
-                      >
-                        Remove
-                      </button>
+                      {canInviteFolderAdmins ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFolderAdmin(admin.id, admin.name)}
+                          className="shrink-0 text-xs font-medium text-red-600 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
 
-                {!showFolderForm ? (
+                {canInviteFolderAdmins && !showFolderForm ? (
                   <div className="mt-3">
                     <WuButton
                       size="sm"
@@ -278,7 +288,7 @@ export function ManageAccessModal({
                       + Invite Folder Admin
                     </WuButton>
                   </div>
-                ) : (
+                ) : canInviteFolderAdmins && showFolderForm ? (
                   <div className="mt-3 flex flex-col gap-2.5 rounded-md border border-blue-100 bg-blue-50/30 p-3">
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
@@ -332,7 +342,7 @@ export function ManageAccessModal({
                       </WuButton>
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
             )}
           </div>
@@ -492,8 +502,9 @@ export function ManageAccessModal({
             {openSections.capabilities && (
               <div className="border-t border-gray-100 px-4 pb-4 pt-3">
                 <p className="mb-2.5 text-xs text-gray-500">
-                  Read-only summary of folder capabilities ({enabledCapabilities.length} of{' '}
-                  {FOLDER_CAPABILITY_DEFINITIONS.length} enabled):
+                  {canEditCapabilities
+                    ? `Folder-level permissions set by Account Admin (${enabledCapabilities.length} of ${FOLDER_CAPABILITY_DEFINITIONS.length} enabled):`
+                    : `Set by Account Admin. You work inside these permissions (${enabledCapabilities.length} of ${FOLDER_CAPABILITY_DEFINITIONS.length} enabled):`}
                 </p>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                   {FOLDER_CAPABILITY_DEFINITIONS.map((cap) => {
@@ -531,7 +542,7 @@ export function ManageAccessModal({
                     onClick={() => onOpenChange(false)}
                     className="text-xs font-medium text-[#1B87E6] hover:underline"
                   >
-                    Manage capabilities →
+                    {canEditCapabilities ? 'Manage capabilities →' : 'View capabilities →'}
                   </Link>
                 </div>
               </div>

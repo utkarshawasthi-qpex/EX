@@ -34,10 +34,6 @@ const WuInput = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuInput })),
   { ssr: false },
 )
-const WuToggle = dynamic(
-  () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuToggle })),
-  { ssr: false },
-)
 const WuTooltip = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((mod) => ({ default: mod.WuTooltip })),
   { ssr: false },
@@ -47,7 +43,7 @@ const WuContentEditor = dynamic(
   { ssr: false },
 )
 
-type CreateKind = Exclude<LifecycleTemplateKind, 'global'>
+type CreateKind = Extract<LifecycleTemplateKind, 'survey' | 'sms' | 'slack'>
 
 const INSERT_SURVEY_LINK_ITEMS: {
   group?: string
@@ -74,7 +70,7 @@ const TITLES: Record<CreateKind, string> = {
 
 const HELP: Record<CreateKind, string> = {
   survey:
-    'Create an email template for this survey, or turn on Global to reuse it across surveys.',
+    'Create a message template for this survey. Folder templates are managed in folder Admin.',
   sms: 'Create an SMS invitation template for this survey.',
   slack: 'Create a Slack invitation template for this survey.',
 }
@@ -211,7 +207,6 @@ export function LifecycleNewTemplateModal({
   const [name, setName] = useState('')
   const [subject, setSubject] = useState(DEFAULT_EMAIL_TEMPLATE_SUBJECT)
   const [body, setBody] = useState(defaultBody(kind))
-  const [isGlobal, setIsGlobal] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const isChannel = kind === 'sms' || kind === 'slack'
@@ -221,7 +216,6 @@ export function LifecycleNewTemplateModal({
     setName('')
     setSubject(kind === 'survey' ? DEFAULT_EMAIL_TEMPLATE_SUBJECT : '')
     setBody(defaultBody(kind))
-    setIsGlobal(false)
     setEditorKey((current) => current + 1)
   }, [open, kind])
 
@@ -251,7 +245,7 @@ export function LifecycleNewTemplateModal({
       onInvalid('Add a message.')
       return
     }
-    const savedKind: LifecycleTemplateKind = kind === 'survey' && isGlobal ? 'global' : kind
+    const savedKind: LifecycleTemplateKind = kind
     onSave({
       id: `tpl_${Date.now()}`,
       name: name.trim(),
@@ -331,12 +325,7 @@ export function LifecycleNewTemplateModal({
           </div>
         )}
         {kind === 'survey' ? (
-          <div className="mt-4 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm">
-              <span className={isGlobal ? 'text-gray-500' : 'text-blue-600'}>Survey Specific</span>
-              <WuToggle checked={isGlobal} onChange={setIsGlobal} />
-              <span className={isGlobal ? 'text-blue-600' : 'text-gray-700'}>Global</span>
-            </div>
+          <div className="mt-4 flex items-center justify-end">
             <WuButton variant="primary" onClick={save}>
               Save
             </WuButton>

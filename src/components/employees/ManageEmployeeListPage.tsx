@@ -846,7 +846,7 @@ export function ManageEmployeeListPage() {
           <EmptyState
             icon="wm-lock"
             title="Admin is for Folder and Account Admins"
-            description="Project Admins work inside their assigned Project and cannot open folder Admin."
+            description="Account Admins set folder permissions. Folder Admins run the folder and set Project policy. Project Admins work inside their assigned Project."
             action={
               <WuButton variant="secondary" onClick={() => setPrimaryTab('Employees')}>
                 Back to Employees

@@ -7,10 +7,12 @@ import { useRouter } from 'next/navigation'
 import type { IWuTableColumnDef } from '@npm-questionpro/wick-ui-lib'
 import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { ManageAccessModal } from '@/components/projects/ManageAccessModal'
 import { NewProjectDrawer } from '@/components/projects/NewProjectDrawer'
-import { CreateFolderDrawer } from '@/components/folders/CreateFolderDrawer'
+import { CreateFolderModal } from '@/components/folders/CreateFolderModal'
 import { EditFolderDrawer } from '@/components/folders/EditFolderDrawer'
+import { FoldersOverview } from '@/components/folders/FoldersOverview'
 import {
   DEFAULT_LEGACY_PROJECT,
   MOCK_PROJECTS,
@@ -36,9 +38,16 @@ import {
 } from '@/data/mock-folders'
 import {
   getSelectedFolderId,
+  hasSelectedFolderPreference,
   setSelectedFolderId,
   subscribeSelectedFolder,
 } from '@/lib/folderContext'
+import {
+  getDefaultLandingFolderId,
+  getLandingStoreVersion,
+  setDefaultLandingFolderId,
+  subscribeDefaultLanding,
+} from '@/lib/folderLanding'
 import { useRosterStore } from '@/lib/rosterStore'
 import { formatStudyDate, truncate } from '@/data/mock-utils'
 import { cn } from '@/lib/utils'
@@ -93,7 +102,11 @@ function SurveyCountCell({ project }: { project: Project }) {
     !!breakdown &&
     (breakdown.draft > 0 || breakdown.pending > 0 || (breakdown.closed ?? 0) > 0)
   if (!hasNonActive || !breakdown) {
-    return <span className="text-sm text-gray-700">{total} surveys</span>
+    return (
+      <span className="text-sm text-gray-700">
+        {total} {total === 1 ? 'survey' : 'surveys'}
+      </span>
+    )
   }
   const items: { key: string; label: string; className: string }[] = []
   if (breakdown.active > 0) {
@@ -236,32 +249,57 @@ export function StudiesListPage() {
     () => 0,
   )
 
+  const landingRevision = useSyncExternalStore(
+    subscribeDefaultLanding,
+    getLandingStoreVersion,
+    () => 0,
+  )
+
+  const landingFolderId = useMemo(() => {
+    const stored = getDefaultLandingFolderId()
+    if (!stored) return null
+    return loadFolders().some((folder) => folder.id === stored) ? stored : null
+  }, [folderRevision, landingRevision])
+
   const folders = useMemo(() => {
     const stored = loadFolders()
     const folderOptions = toFolderSelectOptions(stored, {
       renameNewFolksLabel: setup.folderName,
     })
-    const all: FolderOption[] = [
-      ...folderOptions,
-      { value: 'all-folders', label: 'All folders' },
-    ]
-    // Folder Admins only see their assigned folder (no All folders / other folders).
-    if (exRole === 'Folder Admin' && user.folderId) {
-      return all.filter((item) => item.value === user.folderId)
+    // Folder Admins see their assigned folder plus folders they administer.
+    if (exRole === 'Folder Admin') {
+      const allowedIds = new Set(
+        stored
+          .filter(
+            (item) =>
+              item.id === user.folderId || item.folderAdminName === user.name,
+          )
+          .map((item) => item.id),
+      )
+      return folderOptions.filter((item) => allowedIds.has(item.value))
     }
-    return all
-  }, [setup.folderName, exRole, user.folderId, folderRevision])
+    // Account Admins use All folders as a dedicated page, not a dropdown option.
+    if (exRole === 'Account Admin') {
+      return folderOptions
+    }
+    return [...folderOptions, { value: 'all-folders', label: 'All folders' }]
+  }, [setup.folderName, exRole, user.folderId, user.name, folderRevision])
 
-  const folder = useMemo<FolderOption>(
-    () => folders.find((item) => item.value === selectedFolderId) ?? folders[0],
-    [folders, selectedFolderId],
-  )
+  const folder = useMemo<FolderOption>(() => {
+    if (selectedFolderId === 'all-folders') {
+      return { value: 'all-folders', label: 'All folders' }
+    }
+    return folders.find((item) => item.value === selectedFolderId) ?? folders[0]
+  }, [folders, selectedFolderId])
 
   const [projects, setProjects] = useState<Project[]>(MOCK_PROJECTS)
   const [createOpen, setCreateOpen] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [editFolderOpen, setEditFolderOpen] = useState(false)
   const [manageAccessOpen, setManageAccessOpen] = useState(false)
+  const [shareFolderName, setShareFolderName] = useState('New folks')
+  const [editFolderId, setEditFolderId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ExFolder | null>(null)
   const [hasLegacySurveys] = useState(true)
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false)
   const [migrationBannerDismissed, setMigrationBannerDismissed] = useState(false)
@@ -299,8 +337,30 @@ export function StudiesListPage() {
       setSelectedFolderId('new-folks')
     } else if (folderParam === 'all-folders' && accountAdmin) {
       setSelectedFolderId('all-folders')
+    } else if (accountAdmin && folderParam && loadFolders().some((item) => item.id === folderParam)) {
+      setSelectedFolderId(folderParam)
+    } else if (accountAdmin && !folderParam) {
+      const current = getSelectedFolderId()
+      const currentIsValid =
+        current === 'all-folders' || loadFolders().some((item) => item.id === current)
+      if (!hasSelectedFolderPreference() || !currentIsValid) {
+        const landing = getDefaultLandingFolderId()
+        if (landing && loadFolders().some((item) => item.id === landing)) {
+          setSelectedFolderId(landing)
+        } else {
+          setSelectedFolderId('all-folders')
+        }
+      }
     } else if (exRole === 'Folder Admin' && user.folderId) {
-      setSelectedFolderId(user.folderId)
+      const current = getSelectedFolderId()
+      const canSeeCurrent = loadFolders().some(
+        (item) =>
+          item.id === current &&
+          (item.id === user.folderId || item.folderAdminName === user.name),
+      )
+      if (!canSeeCurrent) {
+        setSelectedFolderId(user.folderId)
+      }
     }
     try {
       const raw = window.sessionStorage.getItem('ex_created_projects')
@@ -312,7 +372,7 @@ export function StudiesListPage() {
     } catch {
       // ignore malformed storage
     }
-  }, [accountAdmin, exRole, user.folderId])
+  }, [accountAdmin, exRole, user.folderId, user.name])
 
   const isAllFolders = folder.value === 'all-folders'
   const showDefaultLegacyRow = (folder.value === 'new-folks' || isAllFolders) && hasLegacySurveys
@@ -341,11 +401,17 @@ export function StudiesListPage() {
     router.push(`/lifecycle/projects/${project.id}`)
   }
 
-  function handleFolderCreated(folder: ExFolder) {
+  function handleFolderCreated(folder: ExFolder, shareAfterCreate = false) {
     appendFolder(folder)
     setCreateFolderOpen(false)
     showToast({ variant: 'success', message: 'Folder created' })
-    setSelectedFolderId(folder.id)
+    if (!(accountAdmin && getSelectedFolderId() === 'all-folders')) {
+      setSelectedFolderId(folder.id)
+    }
+    if (shareAfterCreate) {
+      setShareFolderName(folder.name)
+      setManageAccessOpen(true)
+    }
   }
 
   function handleFolderSaved(folder: ExFolder) {
@@ -354,9 +420,39 @@ export function StudiesListPage() {
 
   function handleFolderDeleted(folderId: string) {
     deleteFolder(folderId)
+    if (getDefaultLandingFolderId() === folderId) {
+      setDefaultLandingFolderId(null)
+    }
     if (getSelectedFolderId() === folderId) {
       setSelectedFolderId(accountAdmin ? 'all-folders' : 'new-folks')
     }
+    setDeleteTarget(null)
+    setEditFolderId(null)
+    setEditFolderOpen(false)
+  }
+
+  function handleLandingChange(folderId: string | null) {
+    setDefaultLandingFolderId(folderId)
+    if (!folderId) {
+      showToast({
+        variant: 'success',
+        message: 'You will land on All folders after login.',
+      })
+      return
+    }
+    const label =
+      folders.find((item) => item.value === folderId)?.label ??
+      loadFolders().find((item) => item.id === folderId)?.name ??
+      'folder'
+    showToast({
+      variant: 'success',
+      message: `Landing page set to ${label}.`,
+    })
+  }
+
+  function openFolder(folderId: string) {
+    setSelectedFolderId(folderId)
+    router.replace('/lifecycle')
   }
 
   function handleProjectCreated(created: Project) {
@@ -394,7 +490,9 @@ export function StudiesListPage() {
         cell: ({ row }) => {
           const created =
             row.original.createdLabel ?? formatStudyDate(row.original.createdAt)
-          const tooltip = `${row.original.name}\nCreated ${created}`
+          const tooltip = [row.original.name, row.original.description, `Created ${created}`]
+            .filter(Boolean)
+            .join('\n')
           return (
             <button
               type="button"
@@ -418,7 +516,7 @@ export function StudiesListPage() {
                 ) : null}
               </span>
               {row.original.description ? (
-                <span className="mt-0.5 block text-xs text-gray-500">
+                <span className="mt-0.5 block text-xs text-gray-500" title={row.original.description}>
                   {truncate(row.original.description, 80)}
                 </span>
               ) : null}
@@ -499,7 +597,13 @@ export function StudiesListPage() {
   }, [isAllFolders, folders])
 
   return (
-    <div className="flex min-h-full flex-col bg-white pt-5">
+    <div
+      className={
+        accountAdmin && isAllFolders
+          ? 'flex min-h-full flex-col bg-[#f6f8fb] pt-4'
+          : 'flex min-h-full flex-col bg-white pt-5'
+      }
+    >
       {accountAdmin && realFolderCount >= 3 && !migrationBannerDismissed && (
         <div className="mx-6 mb-3 flex items-center justify-between gap-4 rounded-md border border-[#1B87E6]/30 bg-[#1B87E6] px-4 py-2.5 text-sm text-white shadow-xs">
           <div className="flex items-center gap-2.5">
@@ -527,7 +631,7 @@ export function StudiesListPage() {
         </div>
       )}
 
-      {hasLegacySurveys && !legacyBannerDismissed && (
+      {hasLegacySurveys && !legacyBannerDismissed && !(accountAdmin && isAllFolders) && (
         <div className="mx-6 mb-4 flex items-center justify-between gap-4 rounded-md border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-[#041f49]">
           <div className="flex items-center gap-2.5">
             <span className="wm-info text-base text-[#1B87E6]" aria-hidden />
@@ -554,116 +658,140 @@ export function StudiesListPage() {
         </div>
       )}
 
-      <div className="border-b border-gray-200 bg-white px-6 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex flex-col gap-1">
-              {folders.length > 1 ? (
-                <WuSelect
-                  data={folders}
-                  accessorKey={{ value: 'value', label: 'label' }}
-                  value={folder}
-                  onSelect={(v) => {
-                    const picked = (Array.isArray(v) ? v[0] : v) as FolderOption | undefined
-                    if (picked) setSelectedFolderId(picked.value)
-                  }}
-                  variant="outlined"
-                  className="min-w-[140px]"
-                />
-              ) : (
-                <span className="rounded border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-800">
-                  {folder.label}
-                </span>
-              )}
-              {folderManager && (
-                <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <button
-                    type="button"
-                    className="text-blue-700 hover:underline"
-                    onClick={() => setCreateFolderOpen(true)}
-                  >
-                    + Create folder
-                  </button>
-                  {!isAllFolders && (
-                    <button
-                      type="button"
-                      className="text-blue-700 hover:underline"
-                      onClick={() => setEditFolderOpen(true)}
-                    >
-                      Edit current folder
-                    </button>
+      {accountAdmin && isAllFolders ? (
+        <FoldersOverview
+          folders={loadFolders()}
+          renameNewFolksLabel={setup.folderName}
+          landingFolderId={landingFolderId}
+          onLandingChange={handleLandingChange}
+          onOpenFolder={openFolder}
+          onCreateFolder={() => setCreateFolderOpen(true)}
+          onShareFolder={(picked) => {
+            setShareFolderName(picked.label)
+            setManageAccessOpen(true)
+          }}
+          onEditFolder={(folderId) => {
+            setEditFolderId(folderId)
+            setEditFolderOpen(true)
+          }}
+          onDeleteFolder={setDeleteTarget}
+        />
+      ) : (
+        <>
+          <div className="border-b border-gray-200 bg-white px-6 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-col gap-1">
+                  {folders.length > 1 ? (
+                    <WuSelect
+                      data={folders}
+                      accessorKey={{ value: 'value', label: 'label' }}
+                      value={folder}
+                      onSelect={(v) => {
+                        const picked = (Array.isArray(v) ? v[0] : v) as FolderOption | undefined
+                        if (picked) setSelectedFolderId(picked.value)
+                      }}
+                      variant="outlined"
+                      className="min-w-[140px]"
+                    />
+                  ) : (
+                    <span className="rounded border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-800">
+                      {folder.label}
+                    </span>
+                  )}
+                  {folderManager && !accountAdmin && (
+                    <div className="flex flex-wrap items-center gap-3 text-sm">
+                      <button
+                        type="button"
+                        className="text-blue-700 hover:underline"
+                        onClick={() => setCreateFolderOpen(true)}
+                      >
+                        + Create folder
+                      </button>
+                      <button
+                        type="button"
+                        className="text-blue-700 hover:underline"
+                        onClick={() => {
+                          setEditFolderId(folder.value)
+                          setEditFolderOpen(true)
+                        }}
+                      >
+                        Edit current folder
+                      </button>
+                    </div>
                   )}
                 </div>
-              )}
+                {folderManager && (
+                  <Link
+                    href="/lifecycle/roster"
+                    className="inline-flex items-center gap-1.5 text-sm text-blue-700 hover:underline"
+                  >
+                    <span className="wm-person text-base" aria-hidden />
+                    {`Employee list (${employees.length} Employees)`}
+                  </Link>
+                )}
+              </div>
+
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  {folderManager && (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
+                      onClick={() => {
+                        setShareFolderName(folder.label)
+                        setManageAccessOpen(true)
+                      }}
+                    >
+                      <span className="wm-share text-base" aria-hidden />
+                      Share folder
+                    </button>
+                  )}
+                  {folderManager && (
+                    <WuButton variant="primary" onClick={() => setCreateOpen(true)}>
+                      + New project
+                    </WuButton>
+                  )}
+                </div>
+                <WuText size="sm" className="text-gray-500">
+                  {visibleProjects.length} Projects
+                </WuText>
+              </div>
             </div>
-            {folderManager && (
-              <Link
-                href="/lifecycle/roster"
-                className="inline-flex items-center gap-1.5 text-sm text-blue-700 hover:underline"
+          </div>
+
+          <div className="relative min-w-0 flex-1 px-6 py-4">
+            {visibleProjects.length === 0 ? (
+              <EmptyState
+                icon="wm-folder"
+                title="No projects in this folder"
+                description="Create a project to organize surveys for this folder."
+                action={
+                  <WuButton onClick={() => setCreateOpen(true)}>+ New project</WuButton>
+                }
+              />
+            ) : (
+              <div
+                className={cn(
+                  'w-full min-w-0 overflow-x-hidden [&_table]:w-full [&_th]:px-2 [&_td]:px-2',
+                  showDefaultLegacyRow &&
+                    '[&_tbody_tr:first-child]:!bg-gray-100/90 [&_tbody_tr:first-child]:text-gray-600 [&_tbody_tr:first-child+tr]:border-t-2 [&_tbody_tr:first-child+tr]:border-gray-200',
+                )}
               >
-                <span className="wm-person text-base" aria-hidden />
-                {isAllFolders
-                  ? 'All employees (265 total)'
-                  : `Employee list (${employees.length} Employees)`}
-              </Link>
+                <WuTable
+                  data={visibleProjects as unknown[]}
+                  columns={columns as unknown as IWuTableColumnDef<unknown>[]}
+                  variant="striped"
+                  size="default"
+                  tableLayout="fixed"
+                  sort={{ enabled: true }}
+                  className="w-full"
+                />
+              </div>
             )}
           </div>
-
-          <div className="flex flex-col items-end gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {!isAllFolders && folderManager && (
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
-                  onClick={() => setManageAccessOpen(true)}
-                >
-                  <span className="wm-share text-base" aria-hidden />
-                  Share folder
-                </button>
-              )}
-              {folderManager && (
-                <WuButton variant="primary" onClick={() => setCreateOpen(true)}>
-                  + New project
-                </WuButton>
-              )}
-            </div>
-            <WuText size="sm" className="text-gray-500">
-              {visibleProjects.length} Projects
-            </WuText>
-          </div>
-        </div>
-      </div>
-
-      <div className="relative min-w-0 flex-1 px-6 py-4">
-        {visibleProjects.length === 0 ? (
-          <EmptyState
-            icon="wm-folder"
-            title="No projects in this folder"
-            description="Create a project to organize surveys for this folder."
-            action={
-              <WuButton onClick={() => setCreateOpen(true)}>+ New project</WuButton>
-            }
-          />
-        ) : (
-          <div
-            className={cn(
-              'w-full min-w-0 overflow-x-hidden [&_table]:w-full [&_th]:px-2 [&_td]:px-2',
-              showDefaultLegacyRow &&
-                '[&_tbody_tr:first-child]:!bg-gray-100/90 [&_tbody_tr:first-child]:text-gray-600 [&_tbody_tr:first-child+tr]:border-t-2 [&_tbody_tr:first-child+tr]:border-gray-200',
-            )}
-          >
-            <WuTable
-              data={visibleProjects as unknown[]}
-              columns={columns as unknown as IWuTableColumnDef<unknown>[]}
-              variant="striped"
-              size="default"
-              tableLayout="fixed"
-              sort={{ enabled: true }}
-              className="w-full"
-            />
-          </div>
-        )}
-      </div>
+        </>
+      )}
 
       <NewProjectDrawer
         open={createOpen}
@@ -676,22 +804,45 @@ export function StudiesListPage() {
 
       <ManageAccessModal
         open={manageAccessOpen}
-        folderName={folder.label}
+        folderName={shareFolderName}
         onOpenChange={setManageAccessOpen}
       />
 
-      <CreateFolderDrawer
+      <CreateFolderModal
         open={createFolderOpen}
-        onClose={() => setCreateFolderOpen(false)}
+        onOpenChange={setCreateFolderOpen}
         onCreated={handleFolderCreated}
       />
 
       <EditFolderDrawer
         open={editFolderOpen}
-        folderId={isAllFolders ? null : folder.value}
-        onClose={() => setEditFolderOpen(false)}
+        folderId={editFolderId ?? (isAllFolders ? null : folder.value)}
+        onClose={() => {
+          setEditFolderOpen(false)
+          setEditFolderId(null)
+        }}
         onSave={handleFolderSaved}
         onDeleted={handleFolderDeleted}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="Delete folder"
+        description={
+          deleteTarget
+            ? `Delete ${deleteTarget.name}? Projects stay in this prototype, but the folder is removed from the list.`
+            : 'Delete this folder?'
+        }
+        confirmLabel="Delete folder"
+        variant="critical"
+        onConfirm={() => {
+          if (!deleteTarget) return
+          handleFolderDeleted(deleteTarget.id)
+          showToast({ variant: 'success', message: 'Folder deleted' })
+        }}
       />
     </div>
   )

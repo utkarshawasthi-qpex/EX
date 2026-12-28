@@ -241,6 +241,8 @@ export function NewProjectDrawer({
           approverName: requireApproval ? approver.label : null,
           canSeeRawResponses: false,
           sendAudience: cohortMode === 'all' ? 'all_folder' : 'selected_segments',
+          distributionMode:
+            authoring.value === 'allowed_templates_only' ? 'assigned_only' : 'browse_and_create',
           limitSurveys: false,
           maxSurveys: null,
         }),

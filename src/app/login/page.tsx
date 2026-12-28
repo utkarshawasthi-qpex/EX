@@ -10,6 +10,11 @@ import {
   type DemoAccount,
 } from '@/data/mock-demo-accounts'
 import { setSelectedFolderId } from '@/lib/folderContext'
+import {
+  getDefaultLandingFolderId,
+  resolveAccountAdminLandingPath,
+} from '@/lib/folderLanding'
+import { loadFolders } from '@/data/mock-folders'
 import { demoAccountToUser, setSessionUser } from '@/lib/userContext'
 import { cn } from '@/lib/utils'
 
@@ -43,14 +48,26 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
+  function landAccountAdmin() {
+    const landing = getDefaultLandingFolderId()
+    if (landing && loadFolders().some((folder) => folder.id === landing)) {
+      setSelectedFolderId(landing)
+    } else {
+      setSelectedFolderId('all-folders')
+    }
+    router.push(resolveAccountAdminLandingPath())
+  }
+
   function enterAs(account: DemoAccount) {
     setIsLoading(true)
     setError('')
     window.setTimeout(() => {
       setSessionUser(demoAccountToUser(account))
       if (account.role === 'Account Admin') {
-        setSelectedFolderId('all-folders')
-      } else if (account.folderId) {
+        landAccountAdmin()
+        return
+      }
+      if (account.folderId) {
         setSelectedFolderId(account.folderId)
       }
       router.push(account.homePath)
@@ -71,8 +88,10 @@ export default function LoginPage() {
       }
       setSessionUser(demoAccountToUser(account))
       if (account.role === 'Account Admin') {
-        setSelectedFolderId('all-folders')
-      } else if (account.folderId) {
+        landAccountAdmin()
+        return
+      }
+      if (account.folderId) {
         setSelectedFolderId(account.folderId)
       }
       router.push(account.homePath)
@@ -180,7 +199,7 @@ export default function LoginPage() {
                   )}
                   {account.role === 'Account Admin' && (
                     <div className="mt-0.5 text-xs font-medium text-[#1B87E6]">
-                      Lands in: All folders view
+                      Lands in: All folders, or your default landing folder
                     </div>
                   )}
                 </div>

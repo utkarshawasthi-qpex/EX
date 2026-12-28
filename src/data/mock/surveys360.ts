@@ -56,6 +56,7 @@ export type Survey360 = {
   mediaFiles: { id: ID; name: string }[]
   createdAt: string
   updatedAt: string
+  projectId?: string
 }
 
 export const DEFAULT_SCALE_LABELS = [
@@ -178,6 +179,7 @@ export function createSurvey360Draft(source: Survey360Source): Survey360 {
     })),
     createdAt: now,
     updatedAt: now,
+    projectId: 'proj_allhands_engagement',
   }
 }
 
@@ -204,6 +206,7 @@ export const mockSurveys360: Survey360[] = [
     })),
     createdAt: '2025-05-15T10:00:00.000Z',
     updatedAt: '2025-06-01T10:00:00.000Z',
+    projectId: 'proj_allhands_engagement',
   },
   {
     id: 'surv360_manager_q1',
@@ -243,6 +246,7 @@ export const mockSurveys360: Survey360[] = [
     mediaFiles: [],
     createdAt: '2025-01-10T10:00:00.000Z',
     updatedAt: '2025-03-30T10:00:00.000Z',
+    projectId: 'proj_engineering_pulse',
   },
   {
     id: 'surv360_newhire_90',
@@ -263,6 +267,7 @@ export const mockSurveys360: Survey360[] = [
     mediaFiles: [],
     createdAt: '2025-07-01T10:00:00.000Z',
     updatedAt: '2025-07-01T10:00:00.000Z',
+    projectId: 'proj_sales_pulse',
   },
   {
     id: 'surv360_review_7',
@@ -283,6 +288,7 @@ export const mockSurveys360: Survey360[] = [
     mediaFiles: [],
     createdAt: '2026-12-08T10:00:00.000Z',
     updatedAt: '2026-12-08T10:00:00.000Z',
+    projectId: 'proj_allhands_engagement',
   },
 ]
 

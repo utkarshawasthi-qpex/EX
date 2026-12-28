@@ -14,6 +14,18 @@ import { toEditorHtml } from '@/components/modules/feedback360/MailComposeCard'
 import { ScheduleReminderModal } from '@/components/modules/feedback360/ScheduleReminderModal'
 import { preventModalDismiss } from '@/lib/modalProps'
 import { useRosterStore } from '@/lib/rosterStore'
+import {
+  assignedFolderTemplates,
+  canBrowseFolderLibrary,
+  canCreateDistributeTemplates,
+  employeesForProjectAudience,
+  folderLibraryTemplates,
+  folderTemplateTo360,
+  resolve360Project,
+  sendAudienceLabel,
+  type Survey360MailTemplate,
+} from '@/lib/distributionAccess'
+import type { Project } from '@/data/mock-projects'
 import { cn } from '@/lib/utils'
 import {
   detectAdminTimezone,
@@ -199,15 +211,7 @@ type MailBatch = {
   ruleId?: string
 }
 
-type MailTemplateRow = {
-  id: string
-  name: string
-  templateType: string
-  type: 'Default' | 'Custom'
-  language: string
-  subject: string
-  body: string
-}
+type MailTemplateRow = Survey360MailTemplate
 
 const NAV: { id: WorkspaceSection; label: string }[] = [
   { id: 'selection', label: 'Participant selection' },
@@ -272,6 +276,12 @@ const HISTORY_STATUS_OPTIONS = [
   { value: 'opened', label: 'Opened' },
 ]
 
+const TEMPLATE_SCOPE_OPTIONS: { value: MailTemplateRow['scope']; label: string }[] = [
+  { value: 'assigned', label: 'Assigned to this Project' },
+  { value: 'survey', label: 'This survey' },
+  { value: 'folder', label: 'Folder library' },
+]
+
 const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
   {
     id: 'tpl_report_approved',
@@ -281,6 +291,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Your report request was approved',
     body: 'Dear {FIRST_NAME},\n\nYour report request has been approved.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_report_rejected',
@@ -290,6 +301,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Your report request was rejected',
     body: 'Dear {FIRST_NAME},\n\nYour report request was not approved.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_report_approval',
@@ -299,6 +311,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Report approval needed',
     body: 'Dear {FIRST_NAME},\n\nA report is waiting for your approval.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_request_approval',
@@ -308,6 +321,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Approval requested',
     body: 'Dear {FIRST_NAME},\n\nPlease review and approve this request.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_nomination_denied',
@@ -317,6 +331,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Nomination denied',
     body: 'Dear {FIRST_NAME},\n\nA nomination was denied.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_nomination_approved',
@@ -326,6 +341,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Nomination approved',
     body: 'Dear {FIRST_NAME},\n\nA nomination was approved.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_manager_report',
@@ -335,6 +351,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Manager report is ready',
     body: 'Dear {FIRST_NAME},\n\nThe manager report is ready to view.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_subject_report',
@@ -344,6 +361,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'Your 360 report is ready',
     body: 'Dear {FIRST_NAME},\n\nYour 360 report is ready to view.\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
   {
     id: 'tpl_evaluator_reminder',
@@ -353,6 +371,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: DEFAULT_REMINDER_SUBJECT,
     body: DEFAULT_REMINDER_BODY,
+    scope: 'survey',
   },
   {
     id: 'tpl_subject_reminder',
@@ -362,6 +381,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: DEFAULT_REMINDER_SUBJECT,
     body: DEFAULT_REMINDER_BODY,
+    scope: 'survey',
   },
   {
     id: 'tpl_subject_invite',
@@ -371,6 +391,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: DEFAULT_INVITE_SUBJECT,
     body: DEFAULT_INVITE_BODY,
+    scope: 'survey',
   },
   {
     id: 'tpl_evaluator_invite',
@@ -380,6 +401,7 @@ const DEPLOYMENT_TEMPLATES: MailTemplateRow[] = [
     language: 'English',
     subject: 'You are invited to provide 360 feedback',
     body: 'Dear {FIRST_NAME},\n\nYou are invited to provide feedback as part of a 360 review at [COMPANY_NAME].\n\nThank you,\n[COMPANY_NAME]',
+    scope: 'survey',
   },
 ]
 
@@ -419,6 +441,7 @@ type ScheduleFilterValue = (typeof SCHEDULE_FILTERS)[number]['value']
 type DeploymentDetailProps = {
   deployment: Survey360Deployment
   surveyName?: string
+  projectId?: string
   onBack: () => void
   onUpdate: (deployment: Survey360Deployment) => void
 }
@@ -426,11 +449,20 @@ type DeploymentDetailProps = {
 export function DeploymentDetail({
   deployment,
   surveyName = '360 Survey',
+  projectId,
   onBack,
   onUpdate,
 }: DeploymentDetailProps) {
   const { showToast } = useWuShowToast()
   const { employees } = useRosterStore()
+  const [project, setProject] = useState<Project | undefined>(undefined)
+  const sendEmployees = useMemo(
+    () => employeesForProjectAudience(employees, project),
+    [employees, project],
+  )
+  const canCreateTemplates = canCreateDistributeTemplates(project)
+  const canBrowseFolder = canBrowseFolderLibrary(project)
+  const [templateScope, setTemplateScope] = useState<MailTemplateRow['scope']>('assigned')
   const [section, setSection] = useState<WorkspaceSection>('selection')
   const [peopleTab, setPeopleTab] = useState<PeopleTab>('subjects')
   const [subjects, setSubjects] = useState<SubjectRow[]>([])
@@ -456,6 +488,22 @@ export function DeploymentDetail({
   const [editEmail, setEditEmail] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
   const [templates, setTemplates] = useState<MailTemplateRow[]>(DEPLOYMENT_TEMPLATES)
+  useEffect(() => {
+    const nextProject = resolve360Project(projectId)
+    setProject(nextProject)
+    const assigned = assignedFolderTemplates(nextProject).map((row) => folderTemplateTo360(row, 'assigned'))
+    const folder = folderLibraryTemplates(nextProject).map((row) => folderTemplateTo360(row, 'folder'))
+    setTemplates([...assigned, ...DEPLOYMENT_TEMPLATES, ...folder])
+    setTemplateScope('assigned')
+    const invite =
+      assigned.find((template) => /invite/i.test(template.templateType) || /invite/i.test(template.name)) ??
+      assigned[0]
+    if (invite) {
+      setSelectedTemplateId(invite.id)
+      setEmailSubject(invite.subject)
+      setEmailBody(toEditorHtml(invite.body))
+    }
+  }, [projectId])
   const [historyTab, setHistoryTab] = useState<HistoryTab>('sent')
   const [history, setHistory] = useState<MailBatch[]>(() => [
     {
@@ -593,13 +641,13 @@ export function DeploymentDetail({
 
   const rosterChoices = useMemo(() => {
     const query = pickerQuery.trim().toLowerCase()
-    return employees
+    return sendEmployees
       .filter((employee) => {
         const name = getEmployeeDisplayName(employee).toLowerCase()
         return !query || name.includes(query) || employee.email.toLowerCase().includes(query)
       })
       .slice(0, 12)
-  }, [employees, pickerQuery])
+  }, [sendEmployees, pickerQuery])
 
   function minimumRequired() {
     const parsed = Number.parseInt(minEvaluators, 10)
@@ -828,9 +876,24 @@ export function DeploymentDetail({
   const mailSection: MailSection | null =
     section === 'invitations' ? 'invitations' : section === 'reminders' ? 'reminders' : null
   const composeTypeOptions = section === 'reminders' ? REMINDER_TYPES : INVITE_TYPES
-  const templateOptions = templates.map((template) => ({ value: template.id, label: template.name }))
+  const composeTemplates = templates
+    .filter((template) => {
+      if (template.scope === 'assigned') return true
+      if (template.scope === 'survey') return true
+      if (template.scope === 'folder') return canBrowseFolder
+      return false
+    })
+    .filter((template, index, list) => list.findIndex((item) => item.id === template.id) === index)
+  const templateOptions = composeTemplates.map((template) => ({ value: template.id, label: template.name }))
   const selectedTemplate =
-    templates.find((template) => template.id === selectedTemplateId) ?? templates[0] ?? null
+    composeTemplates.find((template) => template.id === selectedTemplateId) ?? composeTemplates[0] ?? null
+  const templateScopeOptions = TEMPLATE_SCOPE_OPTIONS.filter((option) => {
+    if (option.value === 'folder') return canBrowseFolder
+    return true
+  })
+  const selectedTemplateScope =
+    templateScopeOptions.find((option) => option.value === templateScope) ?? templateScopeOptions[0]
+  const visibleTemplates = templates.filter((template) => template.scope === templateScope)
   const toIsSubjects = inviteType.value.includes('subject')
   const toPool = toIsSubjects ? subjects : evaluators
   const toLabel = toIsSubjects
@@ -921,12 +984,18 @@ export function DeploymentDetail({
     setSection(next)
     if (next === 'invitations') {
       setInviteType(INVITE_TYPES[0])
-      const template = templates.find((item) => item.id === 'tpl_subject_invite') ?? templates[0]
+      const template =
+        templates.find((item) => item.scope === 'assigned' && /invite/i.test(item.templateType)) ??
+        templates.find((item) => item.id === 'tpl_subject_invite') ??
+        templates[0]
       if (template) applyTemplate(template)
       return
     }
     setInviteType(REMINDER_TYPES[0])
-    const template = templates.find((item) => item.id === 'tpl_subject_reminder') ?? templates[0]
+    const template =
+      templates.find((item) => item.scope === 'assigned' && /reminder/i.test(item.templateType)) ??
+      templates.find((item) => item.id === 'tpl_subject_reminder') ??
+      templates[0]
     if (template) applyTemplate(template)
   }
 
@@ -1157,7 +1226,7 @@ export function DeploymentDetail({
       ? { value: selectedTemplate.id, label: selectedTemplate.name }
       : templateOptions[0],
     onTemplateChange: (id: string) => {
-      const template = templates.find((item) => item.id === id)
+      const template = composeTemplates.find((item) => item.id === id)
       if (template) applyTemplate(template)
     },
     emailSubject,
@@ -1180,7 +1249,16 @@ export function DeploymentDetail({
   const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id))
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-white">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
+      {project ? (
+        <div className="border-b border-gray-200 bg-[#f8fafc] px-6 py-2 text-xs text-gray-600">
+          {project.name}: send audience is {sendAudienceLabel(project)}.
+          {project.policy.distributionMode === 'assigned_only'
+            ? ' This Project can use assigned message templates only.'
+            : ' This Project can browse and create message templates.'}
+        </div>
+      ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       <aside className="w-52 shrink-0 overflow-y-auto border-r border-gray-200 bg-[#f3f4f6] py-2">
         {NAV.map((item) => {
           const isActive = section === item.id
@@ -1640,6 +1718,7 @@ export function DeploymentDetail({
           <div className="px-6 py-4">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
+                {canCreateTemplates && templateScope === 'survey' ? (
                 <WuButton
                   variant="primary"
                   size="sm"
@@ -1652,6 +1731,7 @@ export function DeploymentDetail({
                       language: 'English',
                       subject: 'New message',
                       body: 'Dear {FIRST_NAME},\n\n\n\nThank you,\n[COMPANY_NAME]',
+                      scope: 'survey',
                     }
                     setTemplates((current) => [created, ...current])
                     showToast({ variant: 'success', message: 'Template added' })
@@ -1659,6 +1739,7 @@ export function DeploymentDetail({
                 >
                   + New template
                 </WuButton>
+                ) : null}
                 <button
                   type="button"
                   className="inline-flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-semibold text-white"
@@ -1673,9 +1754,25 @@ export function DeploymentDetail({
                   ?
                 </button>
               </div>
-              <WuText size="sm" as="span" className="text-gray-600">
-                {templates.length} Templates
-              </WuText>
+              <div className="flex items-center gap-3">
+                <WuText size="sm" as="span" className="text-gray-600">
+                  {visibleTemplates.length} Templates
+                </WuText>
+                <div className="w-64">
+                  <WuSelect
+                    data={templateScopeOptions}
+                    accessorKey={{ value: 'value', label: 'label' }}
+                    value={selectedTemplateScope}
+                    onSelect={(next) => {
+                      const option = (Array.isArray(next) ? next[0] : next) as
+                        | (typeof templateScopeOptions)[number]
+                        | null
+                      if (option?.value) setTemplateScope(option.value)
+                    }}
+                    variant="outlined"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -1691,7 +1788,7 @@ export function DeploymentDetail({
                   </tr>
                 </thead>
                 <tbody>
-                  {templates.map((template) => (
+                  {visibleTemplates.map((template) => (
                     <tr key={template.id} className="group border-b border-gray-100 hover:bg-gray-50">
                       <td className="px-3 py-3 font-medium text-gray-900">{template.name}</td>
                       <td className="px-3 py-3 text-gray-700">{template.templateType}</td>
@@ -1812,6 +1909,7 @@ export function DeploymentDetail({
         ) : null}
         </div>
       </section>
+      </div>
 
       <WuModal
         open={selectedBatch != null}
@@ -2040,7 +2138,7 @@ export function DeploymentDetail({
         }}
         dueDate={deployment.dueDate}
         initial={editingRule}
-        templates={templates}
+        templates={composeTemplates.length > 0 ? composeTemplates : templates}
         subjectCount={subjects.length}
         evaluatorCount={evaluators.length}
         variant="when"

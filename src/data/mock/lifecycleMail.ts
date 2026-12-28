@@ -8,7 +8,7 @@ import {
 
 export type LifecycleDeliveryMode = 'email' | 'slack' | 'sms'
 
-export type LifecycleTemplateKind = 'survey' | 'sms' | 'slack' | 'global'
+export type LifecycleTemplateKind = 'assigned' | 'survey' | 'folder' | 'sms' | 'slack' | 'global'
 
 export type LifecycleMailTemplate = {
   id: string
@@ -136,10 +136,11 @@ export function usesPaidDelivery(modes: LifecycleDeliveryMode[]) {
 }
 
 export const LIFECYCLE_TEMPLATE_TABS: { id: LifecycleTemplateKind; label: string }[] = [
-  { id: 'survey', label: 'Survey specific templates' },
+  { id: 'assigned', label: 'Assigned to this Project' },
+  { id: 'survey', label: 'This survey' },
+  { id: 'folder', label: 'Folder library' },
   { id: 'sms', label: 'SMS templates' },
   { id: 'slack', label: 'Slack templates' },
-  { id: 'global', label: 'Global templates' },
 ]
 
 export const LIFECYCLE_FROM_OPTIONS = [

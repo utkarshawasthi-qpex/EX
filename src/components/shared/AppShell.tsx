@@ -70,7 +70,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!isProjectAdmin(user) || !user.projectId) return
     const allowed =
       pathname.startsWith(`/lifecycle/projects/${user.projectId}`) ||
-      pathname.startsWith('/lifecycle/surveys/')
+      pathname.startsWith('/lifecycle/surveys/') ||
+      pathname.startsWith('/360/surveys/')
     if (!allowed) {
       router.replace(`/lifecycle/projects/${user.projectId}`)
     }

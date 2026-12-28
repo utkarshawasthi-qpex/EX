@@ -309,6 +309,7 @@ export function DistributePanel({ survey, section, onSectionChange }: Distribute
           <DeploymentDetail
             deployment={openDeployment}
             surveyName={survey.title}
+            projectId={survey.projectId}
             onBack={leaveDeploymentWorkspace}
             onUpdate={(next) =>
               setDeployments((current) => current.map((deployment) => (deployment.id === next.id ? next : deployment)))

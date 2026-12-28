@@ -160,29 +160,91 @@ Open the survey to view details and next steps.`,
     projectsUsing: 2,
     lastUpdated: 'Dec 3, 2026',
   },
+  {
+    id: 'etpl_360_subject_invite',
+    folderId: 'new-folks',
+    name: '360 subject invite',
+    type: 'Invite',
+    description: 'Invitation sent to 360 subjects.',
+    senderName: 'People & Culture',
+    senderEmail: 'people@questionpro.example',
+    subject: 'You are invited to {{survey_name}}',
+    body: `Hi {{first_name}},
+
+You are invited to complete {{survey_name}} for {{project_name}}.
+
+Start here: {{survey_link}}
+
+This review closes on {{due_date}}.
+
+Thank you,
+{{company_name}}`,
+    allProjects: true,
+    projectIds: [],
+    projectsUsing: 1,
+    lastUpdated: 'Dec 10, 2026',
+  },
+  {
+    id: 'etpl_360_evaluator_invite',
+    folderId: 'new-folks',
+    name: '360 evaluator invite',
+    type: 'Invite',
+    description: 'Invitation sent to 360 evaluators.',
+    senderName: 'People & Culture',
+    senderEmail: 'people@questionpro.example',
+    subject: 'Please complete 360 feedback for {{survey_name}}',
+    body: `Hi {{first_name}},
+
+You have been asked to provide feedback in {{survey_name}}.
+
+Start here: {{survey_link}}
+
+Thank you,
+{{company_name}}`,
+    allProjects: false,
+    projectIds: ['proj_allhands_engagement', 'proj_engineering_pulse'],
+    projectsUsing: 2,
+    lastUpdated: 'Dec 10, 2026',
+  },
 ]
 
 const EMAIL_TEMPLATES_KEY = 'ex_folder_email_templates_v1'
 
+function cloneSeededEmailTemplates(): FolderEmailTemplateRow[] {
+  return SEEDED_FOLDER_EMAIL_TEMPLATES.map((row) => ({ ...row, projectIds: [...row.projectIds] }))
+}
+
 export function loadFolderEmailTemplates(): FolderEmailTemplateRow[] {
-  if (typeof window === 'undefined') {
-    return SEEDED_FOLDER_EMAIL_TEMPLATES.map((row) => ({ ...row, projectIds: [...row.projectIds] }))
-  }
+  const seeded = cloneSeededEmailTemplates()
+  if (typeof window === 'undefined') return seeded
   try {
     const raw = window.localStorage.getItem(EMAIL_TEMPLATES_KEY)
-    if (!raw) {
-      return SEEDED_FOLDER_EMAIL_TEMPLATES.map((row) => ({ ...row, projectIds: [...row.projectIds] }))
-    }
+    if (!raw) return seeded
     const parsed = JSON.parse(raw) as FolderEmailTemplateRow[]
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : SEEDED_FOLDER_EMAIL_TEMPLATES.map((row) => ({ ...row, projectIds: [...row.projectIds] }))
+    if (!Array.isArray(parsed) || parsed.length === 0) return seeded
+    const ids = new Set(parsed.map((row) => row.id))
+    return [...parsed, ...seeded.filter((row) => !ids.has(row.id))]
   } catch {
-    return SEEDED_FOLDER_EMAIL_TEMPLATES.map((row) => ({ ...row, projectIds: [...row.projectIds] }))
+    return seeded
   }
 }
 
 export function saveFolderEmailTemplates(rows: FolderEmailTemplateRow[]): void {
   if (typeof window === 'undefined') return
   window.localStorage.setItem(EMAIL_TEMPLATES_KEY, JSON.stringify(rows))
+}
+
+export function emailTemplatesForFolder(folderId: string): FolderEmailTemplateRow[] {
+  const rows = loadFolderEmailTemplates().filter((row) => row.folderId === folderId)
+  if (rows.length > 0) return rows
+  return loadFolderEmailTemplates().filter((row) => row.folderId === 'new-folks')
+}
+
+export function emailTemplatesForProject(
+  folderId: string,
+  projectId: string,
+): FolderEmailTemplateRow[] {
+  return emailTemplatesForFolder(folderId).filter(
+    (row) => row.allProjects || row.projectIds.includes(projectId),
+  )
 }

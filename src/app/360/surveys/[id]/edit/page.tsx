@@ -126,17 +126,23 @@ export default function Survey360EditPage() {
     )
   }
 
+  const distributeLocked =
+    survey.status === 'draft' ||
+    survey.status === 'pending_approval' ||
+    survey.status === 'changes_requested'
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gray-100">
       <LifecycleSurveyBuilderChrome
         mainTab={mainTab}
         onMainTabChange={setMainTab}
+        distributeLocked={distributeLocked}
         workspaceTab={editSubTab}
         onWorkspaceTabChange={setEditSubTab}
         onPreview={() => showToast({ variant: 'info', message: 'Preview opened' })}
         onAddSection={handleAddSection}
         subTabs={
-          mainTab === 'distribute'
+          mainTab === 'distribute' && !distributeLocked
             ? DISTRIBUTE_TABS
             : mainTab === 'analytics'
               ? ANALYTICS_TABS
@@ -206,7 +212,30 @@ export default function Survey360EditPage() {
         {mainTab === 'edit' && editSubTab === 'media' && (
           <MediaLibraryPanel survey={survey} onChange={handleChange} />
         )}
-        {mainTab === 'distribute' && (
+        {mainTab === 'distribute' && distributeLocked ? (
+          <div className="flex flex-col items-center justify-center px-6 py-24">
+            <div className="w-full max-w-md rounded-lg border border-amber-200 bg-amber-50 px-5 py-4 text-left shadow-xs">
+              <p className="text-sm font-semibold text-amber-950">
+                {survey.status === 'pending_approval'
+                  ? 'Awaiting approval from Hannah Lee'
+                  : 'This survey must be approved before it can be distributed.'}
+              </p>
+              {survey.status !== 'pending_approval' ? (
+                <button
+                  type="button"
+                  className="mt-3 text-sm font-semibold text-[#1B87E6] hover:underline"
+                  onClick={() => {
+                    setMainTab('edit')
+                    setEditSubTab('workspace')
+                    window.dispatchEvent(new CustomEvent('ex-open-submit-approval'))
+                  }}
+                >
+                  Submit for approval →
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : mainTab === 'distribute' ? (
           <div className="h-full min-h-0">
             <DistributePanel
               survey={survey}
@@ -214,7 +243,7 @@ export default function Survey360EditPage() {
               onSectionChange={setDistributeSection}
             />
           </div>
-        )}
+        ) : null}
         {mainTab === 'analytics' && analyticsSection === 'data' && survey ? (
           <SurveyDataPanel survey={survey} />
         ) : null}

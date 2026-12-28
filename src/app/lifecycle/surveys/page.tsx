@@ -138,7 +138,14 @@ function StatusChip({ status }: { status: SurveyStatus }) {
   )
 }
 
-function ResponseRate({ rate }: { rate?: number }) {
+function ResponseRate({ rate, status }: { rate?: number; status?: SurveyStatus }) {
+  if (status === 'draft' || status === 'pending_approval') {
+    return (
+      <WuText size="sm" as="span" className="text-gray-400">
+        —
+      </WuText>
+    )
+  }
   const value = rate ?? 0
 
   return (
@@ -259,7 +266,9 @@ export default function LifecycleSurveysPage() {
     {
       accessorKey: 'responseRate',
       header: 'Response Rate',
-      cell: ({ row }) => <ResponseRate rate={row.original.responseRate} />,
+      cell: ({ row }) => (
+        <ResponseRate rate={row.original.responseRate} status={row.original.status} />
+      ),
     },
     {
       accessorKey: 'updatedAt',

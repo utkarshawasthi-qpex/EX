@@ -42,6 +42,14 @@ import {
   type EmailTemplateDraft,
 } from '@/components/templates/EmailTemplateDrawer'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { getFolderById, updateFolder } from '@/data/mock-folders'
+import { getSelectedFolderId } from '@/lib/folderContext'
+import {
+  canAssignFolderAdmins,
+  canSetFolderCapabilities,
+  getCurrentUser,
+  isAccountAdmin,
+} from '@/lib/userContext'
 
 const WuButton = dynamic(
   () => import('@npm-questionpro/wick-ui-lib').then((m) => ({ default: m.WuButton })),
@@ -95,17 +103,23 @@ const ROLE_OPTIONS: { value: InviteModalRole; label: string }[] = [
   { value: 'Project Admin', label: 'Project Admin' },
 ]
 
-const ADMIN_FOLDER_ID = 'new-folks'
-const ADMIN_FOLDER_LABEL =
-  STUDY_FOLDERS.find((f) => f.value === ADMIN_FOLDER_ID)?.label ?? 'New folks'
-
 const FOLDER_OPTIONS = STUDY_FOLDERS.filter((f) => f.value !== 'all-folders')
 
-const PROJECT_OPTIONS = MOCK_PROJECTS.filter((p) => p.folderId === ADMIN_FOLDER_ID).map((p) => ({
-  value: p.id,
-  label: p.name.length > 48 ? `${p.name.slice(0, 48)}…` : p.name,
-  fullName: p.name,
-}))
+function resolveAdminFolderId(): string {
+  const selected = getSelectedFolderId()
+  if (selected && selected !== 'all-folders') return selected
+  const user = getCurrentUser()
+  if (user.folderId) return user.folderId
+  return 'new-folks'
+}
+
+function projectOptionsForFolder(folderId: string) {
+  return MOCK_PROJECTS.filter((p) => p.folderId === folderId).map((p) => ({
+    value: p.id,
+    label: p.name.length > 48 ? `${p.name.slice(0, 48)}…` : p.name,
+    fullName: p.name,
+  }))
+}
 
 function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/)
@@ -126,6 +140,15 @@ function nameFromEmail(email: string): string {
 export function FolderAdminTab() {
   const { showToast } = useWuShowToast()
   const [approvalStats, setApprovalStats] = useState(() => getFolderApprovalStats())
+  const [folderId, setFolderId] = useState('new-folks')
+  const [folderLabel, setFolderLabel] = useState('New folks')
+  const canEditCapabilities = canSetFolderCapabilities()
+  const canInviteFolderAdmins = canAssignFolderAdmins()
+  const accountAdmin = isAccountAdmin()
+  const projectOptions = useMemo(() => projectOptionsForFolder(folderId), [folderId])
+  const inviteRoleOptions = canInviteFolderAdmins
+    ? ROLE_OPTIONS
+    : ROLE_OPTIONS.filter((role) => role.value === 'Project Admin')
 
   useEffect(() => {
     setApprovalStats(getFolderApprovalStats())
@@ -140,10 +163,10 @@ export function FolderAdminTab() {
   const [folderAdmins, setFolderAdmins] = useState<AdminUserEntry[]>(() => loadFolderAdmins())
   const [projectAdmins, setProjectAdmins] = useState<AdminUserEntry[]>(() => loadProjectAdmins())
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [inviteRole, setInviteRole] = useState<InviteModalRole>('Folder Admin')
+  const [inviteRole, setInviteRole] = useState<InviteModalRole>('Project Admin')
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteFolder, setInviteFolder] = useState(FOLDER_OPTIONS[0])
-  const [inviteProject, setInviteProject] = useState(PROJECT_OPTIONS[0])
+  const [inviteProject, setInviteProject] = useState(() => projectOptionsForFolder('new-folks')[0])
   const [inviteNote, setInviteNote] = useState('')
   const [inviteSubmitting, setInviteSubmitting] = useState(false)
 
@@ -171,17 +194,31 @@ export function FolderAdminTab() {
   )
 
   useEffect(() => {
-    setCapabilities(loadFolderCapabilities())
+    const nextFolderId = resolveAdminFolderId()
+    const folder = getFolderById(nextFolderId)
+    const nextProjects = projectOptionsForFolder(nextFolderId)
+    setFolderId(nextFolderId)
+    setFolderLabel(folder?.name ?? 'This folder')
+    setCapabilities({
+      ...DEFAULT_FOLDER_CAPABILITIES,
+      ...(folder?.capabilities ?? loadFolderCapabilities()),
+    })
     setFolderAdmins(loadFolderAdmins())
     setProjectAdmins(loadProjectAdmins())
     setTemplates(loadAdminTemplates())
     setTemplateDetails(loadTemplateDetails())
     setEmailTemplates(loadFolderEmailTemplates())
+    setInviteFolder(
+      FOLDER_OPTIONS.find((option) => option.value === nextFolderId) ?? FOLDER_OPTIONS[0],
+    )
+    if (nextProjects[0]) setInviteProject(nextProjects[0])
   }, [])
 
   function handleToggleCapability(key: FolderCapabilityKey, enabled: boolean, label: string) {
+    if (!canEditCapabilities) return
     const next = { ...capabilities, [key]: enabled }
     setCapabilities(next)
+    updateFolder(folderId, { capabilities: next })
     saveFolderCapabilities(next)
     showToast({
       variant: 'success',
@@ -190,10 +227,13 @@ export function FolderAdminTab() {
   }
 
   function openInviteModal(role: InviteModalRole) {
+    if (role === 'Folder Admin' && !canInviteFolderAdmins) return
     setInviteRole(role)
     setInviteEmail('')
-    setInviteFolder(FOLDER_OPTIONS[0])
-    setInviteProject(PROJECT_OPTIONS[0])
+    setInviteFolder(
+      FOLDER_OPTIONS.find((option) => option.value === folderId) ?? FOLDER_OPTIONS[0],
+    )
+    setInviteProject(projectOptions[0] ?? inviteProject)
     setInviteNote('')
     setInviteOpen(true)
   }
@@ -202,6 +242,14 @@ export function FolderAdminTab() {
     const email = inviteEmail.trim()
     if (!email || !email.includes('@')) {
       showToast({ variant: 'error', message: 'Enter a valid email address.' })
+      return
+    }
+    if (inviteRole === 'Folder Admin' && !canInviteFolderAdmins) {
+      showToast({ variant: 'error', message: 'Only Account Admins can invite Folder Admins.' })
+      return
+    }
+    if (inviteRole === 'Project Admin' && !inviteProject) {
+      showToast({ variant: 'error', message: 'Create a Project in this folder before assigning a Project Admin.' })
       return
     }
     setInviteSubmitting(true)
@@ -218,13 +266,13 @@ export function FolderAdminTab() {
         const next = [...folderAdmins, entry]
         setFolderAdmins(next)
         saveFolderAdmins(next)
-      } else {
+      } else if (inviteProject) {
         const entry: AdminUserEntry = {
           id: `adm_prj_${Date.now()}`,
           name: displayName,
           email,
           role: 'Project Admin',
-          folderId: 'new-folks',
+          folderId,
           projectId: inviteProject.value,
           projectName: inviteProject.label,
         }
@@ -296,7 +344,7 @@ export function FolderAdminTab() {
       const id = `ftpl_${Date.now()}`
       const created: FolderTemplateAdminRow = {
         id,
-        folderId: ADMIN_FOLDER_ID,
+        folderId,
         name,
         description: draft.description.trim() || 'Folder survey template.',
         projectsUsing: 0,
@@ -378,7 +426,7 @@ export function FolderAdminTab() {
     } else {
       const created: FolderEmailTemplateRow = {
         id: `etpl_${Date.now()}`,
-        folderId: ADMIN_FOLDER_ID,
+        folderId,
         ...draft,
         projectsUsing: 0,
         lastUpdated: today,
@@ -454,8 +502,9 @@ export function FolderAdminTab() {
         <div className="mb-5">
           <h2 className="text-base font-semibold text-[#041f49]">Capabilities</h2>
           <p className="mt-1 text-xs text-gray-500">
-            Switches here control what Project Owners in this folder can do. Changes apply to all
-            existing and future Projects.
+            {canEditCapabilities
+              ? 'Folder-level permissions for this folder. They set what Projects here are allowed to use. Folder Admins work inside these limits.'
+              : 'Set by Account Admin. These are the folder-level permissions you work inside. You can allow Projects to use what is enabled here.'}
           </p>
         </div>
 
@@ -481,7 +530,7 @@ export function FolderAdminTab() {
                 <div className="shrink-0 pt-0.5">
                   <WuToggle
                     checked={capabilities[cap.key]}
-                    disabled={isPhase2}
+                    disabled={isPhase2 || !canEditCapabilities}
                     onChange={(checked) => handleToggleCapability(cap.key, checked, cap.label)}
                   />
                 </div>
@@ -496,7 +545,8 @@ export function FolderAdminTab() {
         <div className="mb-5">
           <h2 className="text-base font-semibold text-[#041f49]">Users &amp; Roles</h2>
           <p className="mt-1 text-xs text-gray-500">
-            Three admin types. Admin above has full control of everything below.
+            Account Admin assigns Folder Admins. Folder Admins assign Project Admins and set what
+            each Project is allowed to do.
           </p>
         </div>
 
@@ -540,13 +590,21 @@ export function FolderAdminTab() {
           <div className="flex flex-col rounded-md border border-gray-200 bg-gray-50/40 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-gray-900">Folder Admins</h3>
-              <WuButton size="sm" variant="secondary" onClick={() => openInviteModal('Folder Admin')}>
-                + Invite Folder Admin
-              </WuButton>
+              {canInviteFolderAdmins ? (
+                <WuButton size="sm" variant="secondary" onClick={() => openInviteModal('Folder Admin')}>
+                  + Invite Folder Admin
+                </WuButton>
+              ) : null}
             </div>
-            <p className="mb-3 text-xs text-gray-500">Full control over this folder and its Projects</p>
+            <p className="mb-3 text-xs text-gray-500">
+              {canInviteFolderAdmins
+                ? 'Assigned by Account Admin. Run this folder and set Project policy.'
+                : 'Assigned by Account Admin. You cannot change who administers this folder.'}
+            </p>
             <ul className="flex flex-col gap-2.5">
-              {folderAdmins.map((admin) => (
+              {folderAdmins
+                .filter((admin) => !admin.folderId || admin.folderId === folderId)
+                .map((admin) => (
                 <li
                   key={admin.id}
                   className="flex items-center gap-2.5 rounded border border-gray-200 bg-white px-3 py-2.5"
@@ -567,13 +625,20 @@ export function FolderAdminTab() {
           <div className="flex flex-col rounded-md border border-gray-200 bg-gray-50/40 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-gray-900">Project Admins</h3>
-              <WuButton size="sm" variant="secondary" onClick={() => openInviteModal('Project Admin')}>
+              <WuButton
+                size="sm"
+                variant="secondary"
+                disabled={projectOptions.length === 0}
+                onClick={() => openInviteModal('Project Admin')}
+              >
                 + Assign Project Admin
               </WuButton>
             </div>
             <p className="mb-3 text-xs text-gray-500">Manage surveys within assigned Projects</p>
             <ul className="flex flex-col gap-2.5">
-              {projectAdmins.map((admin) => (
+              {projectAdmins
+                .filter((admin) => !admin.folderId || admin.folderId === folderId)
+                .map((admin) => (
                 <li
                   key={admin.id}
                   className="flex items-center gap-2.5 rounded border border-gray-200 bg-white px-3 py-2.5"
@@ -773,24 +838,25 @@ export function FolderAdminTab() {
         </div>
       </section>
 
-      {/* Section E — Architecture Migration */}
-      <section className="rounded-lg border border-blue-200 bg-blue-50/40 p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-2xl">
-            <h2 className="text-base font-semibold text-[#041f49]">Architecture Migration</h2>
-            <p className="mt-1 text-xs text-gray-600">
-              Consolidate legacy folders into the new 4-level Account → Folder → Project → Survey
-              model to eliminate duplicate employee directories. Reversible for 30 days with zero
-              data loss.
-            </p>
+      {accountAdmin ? (
+        <section className="rounded-lg border border-blue-200 bg-blue-50/40 p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl">
+              <h2 className="text-base font-semibold text-[#041f49]">Architecture Migration</h2>
+              <p className="mt-1 text-xs text-gray-600">
+                Consolidate legacy folders into the new 4-level Account → Folder → Project → Survey
+                model to eliminate duplicate employee directories. Reversible for 30 days with zero
+                data loss.
+              </p>
+            </div>
+            <Link href="/migration">
+              <WuButton variant="primary" size="sm">
+                Start migration
+              </WuButton>
+            </Link>
           </div>
-          <Link href="/migration">
-            <WuButton variant="primary" size="sm">
-              Start migration
-            </WuButton>
-          </Link>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {/* Invite / Assign Admin Modal */}
       <WuModal open={inviteOpen} onOpenChange={setInviteOpen} size="md">
@@ -815,9 +881,9 @@ export function FolderAdminTab() {
               Label="Role"
               Input={
                 <WuSelect
-                  data={ROLE_OPTIONS}
+                  data={inviteRoleOptions}
                   accessorKey={{ value: 'value', label: 'label' }}
-                  value={ROLE_OPTIONS.find((r) => r.value === inviteRole) ?? ROLE_OPTIONS[0]}
+                  value={inviteRoleOptions.find((r) => r.value === inviteRole) ?? inviteRoleOptions[0]}
                   onSelect={(val) => {
                     const picked = Array.isArray(val) ? val[0] : val
                     if (picked) setInviteRole((picked as { value: InviteModalRole }).value)
@@ -849,12 +915,12 @@ export function FolderAdminTab() {
                 Label="Project"
                 Input={
                   <WuSelect
-                    data={PROJECT_OPTIONS}
+                    data={projectOptions}
                     accessorKey={{ value: 'value', label: 'label' }}
                     value={inviteProject}
                     onSelect={(val) => {
                       const picked = Array.isArray(val) ? val[0] : val
-                      if (picked) setInviteProject(picked as (typeof PROJECT_OPTIONS)[number])
+                      if (picked) setInviteProject(picked as (typeof projectOptions)[number])
                     }}
                     variant="outlined"
                     className="min-w-full"
@@ -891,8 +957,8 @@ export function FolderAdminTab() {
       <FolderTemplateDrawer
         open={templateDrawerOpen}
         mode={templateDrawerMode}
-        folderId={ADMIN_FOLDER_ID}
-        folderLabel={ADMIN_FOLDER_LABEL}
+        folderId={folderId}
+        folderLabel={folderLabel}
         initialDraft={templateDrawerMode === 'edit' ? editingTemplateDraft : undefined}
         onClose={() => setTemplateDrawerOpen(false)}
         onSave={handleSaveSurveyTemplate}
@@ -901,8 +967,8 @@ export function FolderAdminTab() {
       <EmailTemplateDrawer
         open={emailDrawerOpen}
         mode={emailDrawerMode}
-        folderId={ADMIN_FOLDER_ID}
-        folderLabel={ADMIN_FOLDER_LABEL}
+        folderId={folderId}
+        folderLabel={folderLabel}
         initialDraft={emailDrawerMode === 'edit' ? editingEmailDraft : undefined}
         onClose={() => setEmailDrawerOpen(false)}
         onSave={handleSaveEmailTemplate}

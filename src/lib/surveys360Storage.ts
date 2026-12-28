@@ -4,6 +4,7 @@ import {
   type Survey360,
   type Survey360Source,
 } from '@/data/mock/surveys360'
+import { getCurrentUser } from '@/lib/userContext'
 
 const STORAGE_KEY = 'pp_surveys_360'
 
@@ -24,9 +25,15 @@ function writeStored(surveys: Survey360[]): void {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(surveys))
 }
 
+function withProjectId(survey: Survey360): Survey360 {
+  if (survey.projectId) return survey
+  const seeded = mockSurveys360.find((item) => item.id === survey.id)
+  return { ...survey, projectId: seeded?.projectId ?? 'proj_allhands_engagement' }
+}
+
 export function getSurveys360(): Survey360[] {
   const stored = readStored()
-  if (stored && stored.length > 0) return stored
+  if (stored && stored.length > 0) return stored.map(withProjectId)
   writeStored(mockSurveys360)
   return mockSurveys360.map((survey) => ({
     ...survey,
@@ -53,6 +60,8 @@ export function saveSurvey360(survey: Survey360): Survey360[] {
 
 export function createAndSaveSurvey360(source: Survey360Source): Survey360 {
   const draft = createSurvey360Draft(source)
+  const user = getCurrentUser()
+  draft.projectId = user.projectId ?? draft.projectId
   saveSurvey360(draft)
   return draft
 }

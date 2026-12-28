@@ -140,7 +140,14 @@ function StatusChip({ status }: { status: SurveyStatus }) {
   return <ApprovalStatusBadge status={status} />
 }
 
-function ResponseRate({ rate }: { rate?: number }) {
+function ResponseRate({ rate, status }: { rate?: number; status?: SurveyStatus }) {
+  if (status === 'draft' || status === 'pending_approval') {
+    return (
+      <WuText size="sm" as="span" className="text-gray-400">
+        —
+      </WuText>
+    )
+  }
   const value = rate ?? 0
   return (
     <div className="flex min-w-32 items-center gap-3">
@@ -246,7 +253,9 @@ function SurveysTab({ project }: { project: Project }) {
     {
       accessorKey: 'responseRate',
       header: 'Response Rate',
-      cell: ({ row }) => <ResponseRate rate={row.original.responseRate} />,
+      cell: ({ row }) => (
+        <ResponseRate rate={row.original.responseRate} status={row.original.status} />
+      ),
     },
     {
       accessorKey: 'updatedAt',
@@ -473,6 +482,7 @@ function ProjectSettingsTab({
             {folderManager ? (
               <ProjectPolicyForm
                 folderId={project.folderId}
+                projectId={project.id}
                 policy={policy}
                 onChange={setPolicy}
               />
@@ -494,6 +504,12 @@ function ProjectSettingsTab({
                   <dd>{policy.canSeeRawResponses ? 'Allowed' : 'Hidden'}</dd>
                   <dt className="text-gray-500">Send audience</dt>
                   <dd>{policy.sendAudience}</dd>
+                  <dt className="text-gray-500">Distribution</dt>
+                  <dd>
+                    {policy.distributionMode === 'assigned_only'
+                      ? 'Assigned templates only'
+                      : 'Browse and create templates'}
+                  </dd>
                   <dt className="text-gray-500">Survey limit</dt>
                   <dd>
                     {policy.limitSurveys

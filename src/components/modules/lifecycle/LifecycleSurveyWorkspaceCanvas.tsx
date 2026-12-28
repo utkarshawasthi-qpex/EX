@@ -196,10 +196,20 @@ export function LifecycleSurveyWorkspaceCanvas({
             ⋮
           </button>
           <div className="flex flex-col items-center gap-3 py-6">
-            <div className="flex size-[120px] items-center justify-center rounded-lg bg-[#1e3a5f] text-4xl font-bold text-white">
-              P
+            <div className="flex size-[120px] flex-col items-center justify-center rounded-lg border border-[#d7e2ef] bg-[#f4f7fb]">
+              <span className="text-2xl font-bold tracking-tight text-[#041f49]">ACME</span>
+              <span className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#1B87E6]">
+                Inc.
+              </span>
             </div>
-            <p className="text-lg font-semibold text-[#1B87E6]">QuestionPro</p>
+            <p className="text-lg font-semibold text-[#041f49]">Acme Inc.</p>
+            <button
+              type="button"
+              className="text-xs font-medium text-[#1B87E6] hover:underline"
+              onClick={() => showToast({ variant: 'info', message: 'Logo upload is a prototype placeholder.' })}
+            >
+              Add your organization logo
+            </button>
           </div>
         </div>
 

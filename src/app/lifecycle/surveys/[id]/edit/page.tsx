@@ -131,6 +131,12 @@ export default function LifecycleSurveyEditPage() {
     survey.approval?.requireApproval ?? project?.policy.requireApproval ?? true
 
   const showApprovalRail = mainTab === 'edit' && workspaceTab === 'workspace'
+  const distributeLocked =
+    requireApproval &&
+    (survey.status === 'draft' ||
+      survey.status === 'pending_approval' ||
+      survey.status === 'changes_requested')
+  const approverName = survey.approval?.approverName ?? project?.policy.approverName ?? 'Hannah Lee'
 
   const needsApprovalBanner =
     survey.status === 'draft' && requireApproval && mainTab === 'edit'
@@ -140,6 +146,7 @@ export default function LifecycleSurveyEditPage() {
       <LifecycleSurveyBuilderChrome
         mainTab={mainTab}
         onMainTabChange={handleMainTab}
+        distributeLocked={distributeLocked}
         workspaceTab={workspaceTab}
         onWorkspaceTabChange={(tab) => {
           if (tab !== 'workspace') {
@@ -177,7 +184,30 @@ export default function LifecycleSurveyEditPage() {
             : 'min-h-0 flex-1 overflow-auto bg-white'
         }
       >
-        {mainTab === 'distribute' ? (
+        {mainTab === 'distribute' && distributeLocked ? (
+          <div className="flex flex-col items-center justify-center px-6 py-24">
+            <div className="w-full max-w-md rounded-lg border border-amber-200 bg-amber-50 px-5 py-4 text-left shadow-xs">
+              <p className="text-sm font-semibold text-amber-950">
+                {survey.status === 'pending_approval'
+                  ? `Awaiting approval from ${approverName}`
+                  : 'This survey must be approved before it can be distributed.'}
+              </p>
+              {survey.status !== 'pending_approval' ? (
+                <button
+                  type="button"
+                  className="mt-3 text-sm font-semibold text-[#1B87E6] hover:underline"
+                  onClick={() => {
+                    setMainTab('edit')
+                    setWorkspaceTab('workspace')
+                    window.dispatchEvent(new CustomEvent('ex-open-submit-approval'))
+                  }}
+                >
+                  Submit for approval →
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : mainTab === 'distribute' ? (
           <StudyDistributionPage
             studyName={survey.title}
             surveyId={survey.id}

@@ -9,6 +9,9 @@ export type ProjectAuthoringMode =
 /** Who the project owner can send surveys to. */
 export type ProjectSendAudience = 'all_folder' | 'project_cohort' | 'selected_segments'
 
+/** How the project owner may pick message templates in Distribute. */
+export type ProjectDistributionMode = 'browse_and_create' | 'assigned_only'
+
 export type ProjectSurveyBreakdown = {
   active: number
   draft: number
@@ -91,7 +94,7 @@ export function formatProjectLatestActivity(project: Project): LatestActivityDis
 export function formatSurveyBreakdownSummary(project: Project): string {
   const total = project.surveyCount ?? 0
   if (project.isDefaultLegacy) return `${total} legacy`
-  return `${total} surveys`
+  return total === 1 ? '1 survey' : `${total} surveys`
 }
 
 export type ProjectPolicy = {
@@ -105,6 +108,7 @@ export type ProjectPolicy = {
   approverName: string | null
   canSeeRawResponses: boolean
   sendAudience: ProjectSendAudience
+  distributionMode: ProjectDistributionMode
   limitSurveys: boolean
   maxSurveys: number | null
 }
@@ -144,6 +148,11 @@ export const SEND_AUDIENCE_OPTIONS: { value: ProjectSendAudience; label: string 
   { value: 'selected_segments', label: 'Selected segments' },
 ]
 
+export const DISTRIBUTION_MODE_OPTIONS: { value: ProjectDistributionMode; label: string }[] = [
+  { value: 'browse_and_create', label: 'Browse and create templates' },
+  { value: 'assigned_only', label: 'Use assigned templates only' },
+]
+
 export function defaultProjectPolicy(
   overrides?: Partial<ProjectPolicy>,
 ): ProjectPolicy {
@@ -157,6 +166,7 @@ export function defaultProjectPolicy(
     approverName: null,
     canSeeRawResponses: false,
     sendAudience: 'project_cohort',
+    distributionMode: 'browse_and_create',
     limitSurveys: false,
     maxSurveys: null,
     ...overrides,
@@ -221,6 +231,7 @@ export const MOCK_PROJECTS: Project[] = [
       approverName: 'Hannah Lee',
       canSeeRawResponses: false,
       sendAudience: 'project_cohort',
+      distributionMode: 'assigned_only',
       limitSurveys: true,
       maxSurveys: 10,
     }),
@@ -252,6 +263,7 @@ export const MOCK_PROJECTS: Project[] = [
       approverName: 'Marcus Chen',
       canSeeRawResponses: false,
       sendAudience: 'selected_segments',
+      distributionMode: 'assigned_only',
     }),
   },
   {
@@ -286,6 +298,7 @@ export const MOCK_PROJECTS: Project[] = [
       approverName: 'Sarah Johnson',
       canSeeRawResponses: true,
       sendAudience: 'all_folder',
+      distributionMode: 'browse_and_create',
       limitSurveys: false,
     }),
   },
@@ -446,15 +459,13 @@ export function getProjectById(projectId: string): Project | undefined {
     MOCK_PROJECTS.find((project) => project.id === projectId)
   if (!found) return undefined
   // Backfill policy if an older session object is missing it.
-  if (!found.policy) {
-    return {
-      ...found,
-      policy: defaultProjectPolicy({
-        ownerName: found.owner,
-      }),
-    }
+  return {
+    ...found,
+    policy: defaultProjectPolicy({
+      ...found.policy,
+      ownerName: found.policy.ownerName || found.owner,
+    }),
   }
-  return found
 }
 
 export function listProjectsForFolder(folderId: string): Project[] {

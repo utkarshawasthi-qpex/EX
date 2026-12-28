@@ -11,6 +11,7 @@ import {
   type FolderCapabilityKey,
 } from '@/data/mock-folder-admin'
 import { getFolderById, type ExFolder } from '@/data/mock-folders'
+import { canAssignFolderAdmins, canSetFolderCapabilities } from '@/lib/userContext'
 import { cn } from '@/lib/utils'
 
 const WuButton = dynamic(
@@ -78,6 +79,13 @@ export function EditFolderDrawer({
   const [capabilities, setCapabilities] = useState<FolderCapabilitiesState | null>(null)
   const [deleteConfirmName, setDeleteConfirmName] = useState('')
 
+  const canEditCapabilities = canSetFolderCapabilities()
+  const canAssignAdmins = canAssignFolderAdmins()
+  const visibleTabs = EDIT_TABS.filter((item) => {
+    if (item.value === 'admin') return canAssignAdmins
+    return true
+  })
+
   const sourceFolder = useMemo(
     () => (open && folderId ? getFolderById(folderId) : undefined),
     [open, folderId],
@@ -114,7 +122,7 @@ export function EditFolderDrawer({
       return
     }
     const count = Number(employeeCount)
-    if (!Number.isFinite(count) || count < 1) {
+    if (!Number.isFinite(count) || count < 0) {
       showToast({ variant: 'error', message: 'Enter a valid employee count.' })
       return
     }
@@ -125,9 +133,9 @@ export function EditFolderDrawer({
       name: name.trim(),
       description: description.trim(),
       intendedUse: intendedUse.trim(),
-      folderAdminName: folderAdmin.value,
-      employeeCount: Math.max(1, Math.floor(count)),
-      capabilities: caps,
+      folderAdminName: canAssignAdmins ? folderAdmin.value : base.folderAdminName,
+      employeeCount: Math.max(0, Math.floor(count)),
+      capabilities: canEditCapabilities ? caps : base.capabilities,
     })
     showToast({ variant: 'success', message: 'Folder updated' })
     onClose()
@@ -174,7 +182,7 @@ export function EditFolderDrawer({
         </div>
 
         <div className="flex gap-1 border-b border-gray-200 px-6 pt-3">
-          {EDIT_TABS.map((item) => (
+          {visibleTabs.map((item) => (
             <button
               key={item.value}
               type="button"
@@ -252,7 +260,7 @@ export function EditFolderDrawer({
                   <WuInput
                     variant="outlined"
                     type="number"
-                    min={1}
+                    min={0}
                     value={employeeCount}
                     onChange={(e) => setEmployeeCount(e.target.value)}
                   />
@@ -264,12 +272,14 @@ export function EditFolderDrawer({
           {tab === 'capabilities' && (
             <div className="flex flex-col gap-4">
               <p className="text-sm text-gray-600">
-                Folder-level capabilities for projects in this directory.{' '}
+                {canEditCapabilities
+                  ? 'Folder-level permissions. These set what Projects in this folder are allowed to use.'
+                  : 'Set by Account Admin. Folder Admins work inside these permissions.'}{' '}
                 <Link
                   href="/lifecycle/roster?tab=admin#capabilities"
                   className="text-blue-700 hover:underline"
                 >
-                  Open full admin settings
+                  {canEditCapabilities ? 'Open full admin settings' : 'View in Admin'}
                 </Link>
               </p>
               <ul className="flex flex-col gap-3">
@@ -284,7 +294,11 @@ export function EditFolderDrawer({
                     </div>
                     <WuToggle
                       checked={capabilities[item.key]}
-                      onChange={(checked) => toggleCapability(item.key, checked)}
+                      disabled={!canEditCapabilities}
+                      onChange={(checked) => {
+                        if (!canEditCapabilities) return
+                        toggleCapability(item.key, checked)
+                      }}
                     />
                   </li>
                 ))}
@@ -292,6 +306,7 @@ export function EditFolderDrawer({
             </div>
           )}
 
+          {canAssignAdmins ? (
           <div className="mt-8 rounded-md border border-red-200 bg-red-50/80 p-4">
             <h3 className="text-sm font-semibold text-red-900">Danger zone</h3>
             <p className="mt-1 text-xs text-red-800">
@@ -318,6 +333,7 @@ export function EditFolderDrawer({
               </WuButton>
             </div>
           </div>
+          ) : null}
         </div>
 
         <div className="flex items-center justify-between border-t border-gray-200 px-6 py-4">

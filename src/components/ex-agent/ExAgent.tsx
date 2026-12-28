@@ -4,7 +4,7 @@ import { useWuShowToast } from '@npm-questionpro/wick-ui-lib'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { EX_AGENT_NAME } from '@/data/mock/exAgent'
-import { COACH_TOPIC_BY_ID } from '@/data/mock/exCoach'
+import { COACH_START_TOPICS, COACH_TOPIC_BY_ID, type CoachTopicId } from '@/data/mock/exCoach'
 import {
   EMPTY_AGENT_MEMORY,
   applyFlowDetail,
@@ -15,7 +15,7 @@ import {
   runAgentTurn,
 } from '@/lib/agent/agentEngine'
 import { logAudit } from '@/lib/agent/audit'
-import { classifyTopic, endSessionTurn, handoffChain, newCoachMemory, runCoachTurn, startFromNudge } from '@/lib/agent/coachEngine'
+import { classifyTopic, endSessionTurn, handoffChain, newCoachMemory, runCoachTurn, startFromNudge, startTopic } from '@/lib/agent/coachEngine'
 import { setSkipDestructiveConfirm } from '@/lib/agent/confirmPrefs'
 import { FOCUS_WIDGET_EVENT, PAGE_CONTEXT_EVENT, capturePageContext } from '@/lib/agent/context'
 import { OPEN_COACH_NUDGE_EVENT, OPEN_EX_AGENT_EVENT } from '@/lib/agent/exAgentEvents'
@@ -278,7 +278,8 @@ export function ExAgent() {
     const list = listRef.current
     if (!content || !list || historyOpen) return
     const observer = new ResizeObserver(() => {
-      list.scrollTop = list.scrollHeight
+      // The start screen reads from the top; a conversation follows its latest message.
+      list.scrollTop = messagesRef.current.length > 0 ? list.scrollHeight : 0
     })
     observer.observe(content)
     observer.observe(list)
@@ -604,6 +605,17 @@ export function ExAgent() {
     await playTurn('coach', result.turn)
   }
 
+  /** Starts a coaching session on a topic picked from the start screen. */
+  async function startCoachTopic(topicId: CoachTopicId) {
+    if (busyRef.current) return
+    setBusyState(true)
+    pushUser(COACH_TOPIC_BY_ID[topicId].label)
+    const { turn, memory } = startTopic(topicId, newCoachMemory())
+    updateCoachMemory(memory)
+    await playTurn('coach', turn)
+    setBusyState(false)
+  }
+
   async function send(raw: string) {
     const text = raw.trim()
     if (!text || busyRef.current) return
@@ -923,11 +935,29 @@ export function ExAgent() {
             />
           ) : empty ? (
             <>
-              <div className="pt-6 text-center">
+              <div className="pt-1 text-center">
                 <p className="text-[28px] leading-9 text-[#1B3380]">Hi {user.name.split(' ')[0]}!</p>
                 <p className="mt-1.5 text-[15px] text-gray-800">What should we work on today?</p>
               </div>
-              <div className="mt-auto flex flex-col gap-2.5 pt-8">
+              <div role="group" aria-label="Coaching topics" className="mx-auto mt-5 flex w-full max-w-[360px] flex-col gap-1.5">
+                {COACH_START_TOPICS.map((topicId) => {
+                  const topic = COACH_TOPIC_BY_ID[topicId]
+                  return (
+                    <button
+                      key={topicId}
+                      type="button"
+                      disabled={busy}
+                      title={topic.description}
+                      onClick={() => void startCoachTopic(topicId)}
+                      className="group flex items-center gap-2.5 rounded-md border border-[#DCE5F7] bg-white px-3 py-2 text-left text-sm text-gray-800 transition-colors hover:border-[#0D66BF] hover:bg-[#0D66BF] hover:text-white"
+                    >
+                      <span className={cn(topic.icon, 'shrink-0 text-lg leading-none text-[#1B87E6] group-hover:text-white')} aria-hidden />
+                      <span className="min-w-0">{topic.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-auto flex flex-col gap-2.5 pt-6">
                 {startPrompts(ctx).map((prompt) => (
                   <button
                     key={prompt}

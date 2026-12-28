@@ -1,5 +1,5 @@
 import { mockTextAnalysisData } from '@/data/mock/analyticsData'
-import { AGENT_PROMPT_CATALOGUE, COACH_START_PROMPTS, type PromptPageType } from '@/data/mock/exAgent'
+import { AGENT_PROMPT_CATALOGUE, type PromptPageType } from '@/data/mock/exAgent'
 import { currentQuarterLabel } from '@/lib/agent/questionFlow'
 import type { AgentPageContext } from '@/lib/agent/types'
 import { getSurveys } from '@/lib/mockDb'
@@ -36,16 +36,10 @@ function pageTypesFor(ctx: AgentPageContext): PromptPageType[] {
   return ['home']
 }
 
-/** The four prompts on the start screen: two for coaching, two for the current page. */
+/** The task prompts on the start screen, matched to the current page. Coaching topics are listed separately. */
 export function startPrompts(ctx: AgentPageContext): string[] {
-  const portal =
-    ctx.pageType === 'dashboard' || ctx.pageType === 'action_plans'
-      ? suggestPrompts(ctx, 2)
-      : [
-          `Show the response rate for ${placeholderValues(ctx).survey_name}`,
-          `Generate a new dashboard for ${currentQuarterLabel()}`,
-        ]
-  return [...COACH_START_PROMPTS, ...portal]
+  if (ctx.pageType === 'dashboard' || ctx.pageType === 'action_plans') return suggestPrompts(ctx, 2)
+  return [`Show the response rate for ${placeholderValues(ctx).survey_name}`, `Generate a new dashboard for ${currentQuarterLabel()}`]
 }
 
 /** Picks the top suggestions for the current page and fills placeholders with real values. */

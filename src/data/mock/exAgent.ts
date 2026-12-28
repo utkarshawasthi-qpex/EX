@@ -336,12 +336,6 @@ export const DASHBOARD_CONTENT_OPTIONS: Array<{ label: string; widgets: WidgetTy
   { label: 'Start with a blank dashboard', widgets: [] },
 ]
 
-/** Coaching prompts on the start screen. They sit beside the portal prompts for the current page. */
-export const COACH_START_PROMPTS = [
-  'I want to give feedback to the team',
-  'Prepare a meeting that lands results of a survey',
-]
-
 export const WIDGET_LABELS: Record<WidgetType, string> = {
   response_rate: 'Response rate',
   scorecard: 'Scorecard',

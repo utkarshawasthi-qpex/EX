@@ -11,7 +11,7 @@ const COMMAND =
   /^(please |can you |could you )?(show|create|generate|build|make|add|remove|delete|rename|duplicate|copy|share|export|download|filter|clear|summari[sz]e|open)\b/
 
 const COACHING =
-  /\b(feedback (to|from)|(give|giving|receive|receiving|respond\w*) .*feedback|(prepare|plan|run|lead)\w* .*(meeting|town hall|retro\w*|1:1|conversation|360|review)|difficult (news|conversation)|bad news|burn ?out|stress\w*|well-?being|workload|overwhelmed|alignment|misaligned|coach\w*|advice|help me|i need help with|my (team|manager|direct report)|how (do|should) i|fire (him|her|them)|terminat\w+|retaliat\w*|punish)\b/
+  /\b(feedback (to|from)|(give|giving|receive|receiving|respond\w*) .*feedback|(prepare|plan|run|lead)\w* .*(meeting|town hall|retro\w*|1:1|conversation|360|review)|(communicat|present|talk|speak|pitch|brief)\w* .*(leadership|executives?|c-suite|ceo)|(interpret|act)\w* .*survey|difficult (news|conversation)|bad news|burn ?out|stress\w*|well-?being|workload|overwhelmed|alignment|misaligned|coach\w*|advice|help me|i need help with|my (team|manager|direct report)|how (do|should) i|fire (him|her|them)|terminat\w+|retaliat\w*|punish)\b/
 
 const END_SESSION = /^(end session|wrap up|end the session)$/
 

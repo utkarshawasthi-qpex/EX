@@ -9,6 +9,7 @@ export type CoachTopicId =
   | 'alignment'
   | 'review_360'
   | 'survey_data'
+  | 'leadership'
 
 export type CoachStep = { name: string; description: string }
 
@@ -151,9 +152,9 @@ export const COACH_TOPICS: CoachTopic[] = [
   {
     id: 'team_meeting',
     label: 'Preparing for a team meeting',
-    description: 'Town hall, retro, or results readout',
+    description: 'Town hall, retro, 1:1',
     icon: 'wm-groups',
-    keywords: ['team meeting', 'town hall', 'retro', 'retrospective', 'all hands', 'readout', 'meeting'],
+    keywords: ['team meeting', 'town hall', 'retro', 'retrospective', '1:1', 'all hands', 'readout', 'meeting'],
     opener:
       "A good team meeting has one clear purpose and leaves people feeling heard. Let's figure out what this one needs to achieve.",
     questions: [
@@ -206,7 +207,7 @@ export const COACH_TOPICS: CoachTopic[] = [
   {
     id: 'receiving_feedback',
     label: 'Receiving + responding to feedback',
-    description: 'Reacting to survey results or team pushback',
+    description: 'Reacting to survey results, team pushback',
     icon: 'wm-feedback',
     keywords: ['receiving feedback', 'pushback', 'criticism', 'react to results', 'low scores', 'my scores', 'respond to feedback', 'feedback about me'],
     opener:
@@ -260,7 +261,7 @@ export const COACH_TOPICS: CoachTopic[] = [
   },
   {
     id: 'wellbeing',
-    label: 'Addressing a wellbeing concern',
+    label: 'Addressing a wellbeing concern on the team',
     description: 'Workload, stress, or burnout signals on the team',
     icon: 'wm-self-improvement',
     keywords: ['wellbeing', 'well-being', 'workload', 'stress', 'overworked', 'exhausted', 'tired', 'work-life', 'work life'],
@@ -478,7 +479,65 @@ export const COACH_TOPICS: CoachTopic[] = [
       driver: 'transparency',
     },
   },
+  {
+    id: 'leadership',
+    label: 'Communicating with leadership/executives',
+    description: 'Presenting results, raising a concern, or asking for support',
+    icon: 'wm-business-center',
+    keywords: ['with leadership', 'to leadership', 'leadership team', 'senior leader', 'executive', 'c-suite', 'my ceo', 'the ceo'],
+    opener:
+      "Leaders usually have little time and want to know what you need from them. Let's get clear on your message first.",
+    questions: [
+      'What do you need to communicate, and what do you want them to decide or do?',
+      'Who will you be speaking to, and what do they care about most right now?',
+      'What questions or objections do you expect from them?',
+    ],
+    grounding: { kind: 'topic', topicId: 'topic_leadership' },
+    approaches: [
+      {
+        id: 'lead_with_ask',
+        title: 'Lead with the ask',
+        summary: 'Open with your recommendation and the decision you need, then back it up with two or three facts.',
+        tradeoff: 'Fast and clear, but you need to be ready for hard questions early.',
+        steps: [
+          { name: 'Write your ask in one sentence', description: 'Say what you want them to decide and by when.' },
+          { name: 'Pick three supporting facts', description: 'Use survey data where you can, and keep comments anonymous.' },
+          { name: 'Prepare answers to the top three objections', description: 'Practise them out loud with a colleague.' },
+        ],
+      },
+      {
+        id: 'data_story',
+        title: 'Tell the story behind the data',
+        summary: 'Show what changed, why it matters to the business, and what happens if nothing is done.',
+        tradeoff: 'Persuasive, but takes more preparation and can run long.',
+        steps: [
+          { name: 'Choose one headline result', description: 'Pick the number that best shows the issue.' },
+          { name: 'Link it to a business outcome', description: 'Connect it to retention, delivery, or customers.' },
+          { name: 'Close with two options and a recommendation', description: 'Say which option you prefer and why.' },
+        ],
+      },
+      {
+        id: 'pre_brief',
+        title: 'Pre-brief one leader first',
+        summary: 'Talk it through with one supportive leader before you take it to the whole group.',
+        tradeoff: 'Builds support and avoids surprises, but adds time before a decision.',
+        steps: [
+          { name: 'Book 20 minutes with one supportive leader', description: 'Share your message and ask what is missing.' },
+          { name: 'Refine the message with their input', description: 'Cut anything that does not support the ask.' },
+          { name: 'Send a one-page summary before the meeting', description: 'Give the group the ask and the key facts in advance.' },
+        ],
+      },
+    ],
+    initiative: {
+      name: 'Bring team feedback to leadership',
+      description: 'Share what the team is saying with leadership and agree on a clear decision or next step.',
+      driver: 'transparency',
+    },
+  },
 ]
+
+/** Offered on the start screen of a new chat, in this order. */
+export const COACH_START_TOPICS: CoachTopicId[] = ['team_meeting', 'receiving_feedback', 'wellbeing', 'survey_data', 'leadership']
 
 export const COACH_TOPIC_BY_ID = Object.fromEntries(COACH_TOPICS.map((topic) => [topic.id, topic])) as Record<
   CoachTopicId,

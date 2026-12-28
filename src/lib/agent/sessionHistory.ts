@@ -1,4 +1,4 @@
-import type { AgentMemory, ChatMessage, CoachMemory } from '@/lib/agent/types'
+import type { AgentMemory, ChatMessage, CoachMemory, QuestionFlow } from '@/lib/agent/types'
 
 const HISTORY_KEY = 'ex_agent_chat_history_v1'
 const MAX_SESSIONS = 20
@@ -13,6 +13,7 @@ export type SavedChatSession = {
   messages: ChatMessage[]
   agentMemory?: AgentMemory
   coachMemory?: CoachMemory
+  flow?: QuestionFlow | null
 }
 
 function read(): SavedChatSession[] {
@@ -39,7 +40,7 @@ function firstUserText(messages: ChatMessage[]) {
 function firstAssistantText(messages: ChatMessage[]) {
   const assistant = messages.find((message) => message.role === 'assistant')
   const block = assistant?.blocks.find((item) => item.kind === 'text')
-  return block && block.kind === 'text' ? block.text.slice(0, 120) : ''
+  return block && block.kind === 'text' ? block.text.replace(/\*\*/g, '').slice(0, 120) : ''
 }
 
 export function loadChatHistory(): SavedChatSession[] {
@@ -47,15 +48,18 @@ export function loadChatHistory(): SavedChatSession[] {
 }
 
 export function archiveChatSession(input: {
+  /** Pass the id of a reopened chat so it is updated rather than saved twice. */
+  id?: string
   surface: 'agent' | 'coach'
   messages: ChatMessage[]
   agentMemory?: AgentMemory
   coachMemory?: CoachMemory
+  flow?: QuestionFlow | null
   title?: string
 }): SavedChatSession | null {
   if (input.messages.length === 0) return null
   const session: SavedChatSession = {
-    id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: input.id ?? `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     surface: input.surface,
     title: input.title ?? firstUserText(input.messages).slice(0, 72),
     preview: firstAssistantText(input.messages),
@@ -64,6 +68,7 @@ export function archiveChatSession(input: {
     messages: input.messages,
     agentMemory: input.agentMemory,
     coachMemory: input.coachMemory,
+    flow: input.flow,
   }
   write([session, ...read().filter((item) => item.id !== session.id)])
   return session

@@ -562,7 +562,9 @@ export function AnalyticsPortalShell({ children }: { children: React.ReactNode }
         />
         <main
           className={cn(
-            'h-[calc(100dvh-5.25rem)] min-w-0 overflow-auto bg-white transition-[margin-left] duration-200 ease-in-out',
+            'h-[calc(100dvh-5.25rem)] min-w-0 overflow-auto bg-white transition-[margin] duration-200 ease-in-out',
+            // The EX agent sets this while it is docked. On narrow windows it covers the page instead.
+            'lg:mr-[var(--ex-agent-offset,0px)]',
             sidebarExpanded ? 'ml-[240px]' : 'ml-12',
           )}
         >

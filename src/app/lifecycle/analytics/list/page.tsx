@@ -17,6 +17,7 @@ import {
 import { seedDefaultDashboardsIfNeeded } from '@/lib/seedDashboards'
 import { preventModalDismiss } from '@/lib/modalProps'
 import { getCurrentUser, isAdminContext } from '@/lib/userContext'
+import { filterVisibleDashboards } from '@/lib/visibleDashboards'
 import {
   DashboardFilterScopeOptionalSection,
   defaultDashboardFilterScopeIds,
@@ -281,15 +282,7 @@ export default function DashboardListPage() {
   const [sortKey, setSortKey] = useState<SortKey>('createdAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
 
-  const visibleDashboards = useMemo(() => {
-    const user = getCurrentUser()
-    if (user.role === 'hr_admin' && !user.isImpersonating) {
-      return allDashboards
-    }
-    return allDashboards.filter(
-      (dashboard) => dashboard.access === 'global' || dashboard.authorEmail === user.email,
-    )
-  }, [allDashboards])
+  const visibleDashboards = useMemo(() => filterVisibleDashboards(allDashboards), [allDashboards])
 
   const dashboards = useMemo(() => {
     const query = filterQuery.trim().toLowerCase()

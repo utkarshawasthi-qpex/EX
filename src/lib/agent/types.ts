@@ -177,7 +177,9 @@ export type AgentBlock =
   | { kind: 'quotes'; quotes: QuoteItem[] }
   | { kind: 'sources'; sources: SourceRef[] }
   | { kind: 'tools'; calls: ToolCallTrace[] }
-  | { kind: 'options'; options: ChoiceOption[] }
+  /** With a title the options render as an "Action required" card; without one they are quick replies. */
+  | { kind: 'options'; options: ChoiceOption[]; title?: string }
+  | { kind: 'result'; title: string; description: string }
   | { kind: 'actions'; actions: ActionButton[] }
   | { kind: 'preview'; preview: PreviewPayload; status: 'pending' | 'committed' | 'cancelled' | 'superseded' }
   | { kind: 'confirm'; confirm: ConfirmPayload; status: 'pending' | 'confirmed' | 'cancelled' }
@@ -193,14 +195,47 @@ export type ChatMessage = {
   role: 'user' | 'assistant'
   blocks: AgentBlock[]
   createdAt: string
+  /** Which engine answered. Both share one conversation. */
+  surface?: AgentSurface
   thinking?: string[]
+  /** Heading shown while the steps are running. */
+  working?: string
+  /** The request to run again. Only set on replies that changed nothing. */
+  regenerate?: string
   feedback?: 'up' | 'down'
   flagged?: boolean
+}
+
+/* --------------------------- Question flow ---------------------------- */
+
+export type FlowQuestionId = 'name' | 'survey' | 'widgets'
+
+export type FlowAnswer = { label: string; value: string; other?: boolean }
+
+export type FlowQuestion = {
+  id: FlowQuestionId
+  prompt: string
+  options: FlowAnswer[]
+  allowOther: boolean
+  otherPlaceholder?: string
+}
+
+/** Guided questions docked above the composer until the user confirms. */
+export type QuestionFlow = {
+  kind: 'create_dashboard'
+  questions: FlowQuestion[]
+  answers: Partial<Record<FlowQuestionId, FlowAnswer>>
+  index: number
+  collapsed: boolean
+  shareWith?: string
+  exportAs?: 'pptx' | 'pdf'
 }
 
 /** What the simulated model loop returns for one user turn. */
 export type AgentTurn = {
   thinking: string[]
+  working?: string
+  flow?: QuestionFlow
   blocks: AgentBlock[]
   effects?: AgentEffect[]
   chain?: { title: string; steps: ChainStep[]; successText?: string }

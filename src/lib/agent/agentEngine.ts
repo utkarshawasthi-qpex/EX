@@ -7,12 +7,14 @@ import {
   EX_AGENT_TOOLS,
   EXTERNAL_SHARE_APPROVER,
   SHARE_GROUPS,
+  TOOL_STEP_LABELS,
   WIDGET_ALIASES,
   WIDGET_LABELS,
   type ToolName,
 } from '@/data/mock/exAgent'
 import { logAudit } from '@/lib/agent/audit'
 import { getSkipDestructiveConfirm } from '@/lib/agent/confirmPrefs'
+import { buildDashboardFlow, flowToPreview } from '@/lib/agent/questionFlow'
 import {
   dashboardNameTaken,
   deploymentById,
@@ -30,13 +32,17 @@ import type {
   AgentTurn,
   ChainStep,
   ConfirmPayload,
+  FlowAnswer,
+  FlowQuestionId,
   PageWidget,
   PreviewPayload,
+  QuestionFlow,
   SourceRef,
   ToolCallTrace,
   ToolResult,
 } from '@/lib/agent/types'
-import { getDashboardById, loadDashboards } from '@/lib/mockDb'
+import { getDashboardById } from '@/lib/mockDb'
+import { loadVisibleDashboards } from '@/lib/visibleDashboards'
 import { getDashboardFilterFields } from '@/lib/portalAccess'
 import type { ActiveFilter, WidgetType } from '@/types'
 
@@ -125,9 +131,13 @@ function extractRenameTarget(original: string): string | null {
 
 function namedDashboard(text: string): { id: string; name: string } | null {
   const t = normalize(text)
-  const named = loadDashboards()
+  const named = loadVisibleDashboards()
     .sort((a, b) => b.name.length - a.name.length)
-    .find((dashboard) => t.includes(normalize(dashboard.name)))
+    .find((dashboard) => {
+      // Whole words only, so "latest" doesn't match a dashboard called "test".
+      const name = normalize(dashboard.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return name.length > 0 && new RegExp(`(^|\\W)${name}($|\\W)`).test(t)
+    })
   return named ? { id: named.id, name: named.name } : null
 }
 
@@ -221,6 +231,10 @@ function text(value: string): AgentBlock {
   return { kind: 'text', text: value }
 }
 
+function done(title: string, description: string): AgentBlock {
+  return { kind: 'result', title, description }
+}
+
 function trace(name: ToolName, args: Record<string, unknown>, result: ToolResult | null, latencyMs?: number): ToolCallTrace {
   return {
     id: traceId(),
@@ -249,7 +263,7 @@ function run(name: ToolName, args: Record<string, unknown>, ctx: AgentPageContex
 }
 
 function thinkingFor(...names: ToolName[]) {
-  return ['Reading page context', ...names.map((name) => `Calling ${name}`)]
+  return ['Reading the page', ...names.map((name) => TOOL_STEP_LABELS[name])]
 }
 
 function fmtDelta(delta: number) {
@@ -345,6 +359,53 @@ function refinePreview(original: string, preview: PreviewPayload): PreviewPayloa
 }
 
 /* ------------------------------------------------------------------ */
+/* Guided questions                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Turns text typed into "Other" into an answer, or explains why it can't be used. */
+export function resolveOtherAnswer(questionId: FlowQuestionId, value: string): { answer?: FlowAnswer; error?: string } {
+  const label = value.trim()
+  if (questionId === 'widgets') {
+    const types = detectWidgetTypes(label)
+    if (types.length === 0) return { error: 'I don’t recognise that widget. Try eNPS, heatmap, or text analysis.' }
+    return { answer: { label: types.map((type) => WIDGET_LABELS[type]).join(', '), value: types.join(','), other: true } }
+  }
+  if (dashboardNameTaken(label)) return { error: 'That name is already in use. Try another one.' }
+  return { answer: { label, value: label, other: true } }
+}
+
+/** Applies something typed while the questions are open, such as "also share it with managers". */
+export function applyFlowDetail(original: string, flow: QuestionFlow): { flow: QuestionFlow; reply: string } | null {
+  const before = flowToPreview(flow)
+  const after = refinePreview(original, before)
+  if (!after || after.kind !== 'create_dashboard') return null
+
+  const answers = { ...flow.answers }
+  const changes: string[] = []
+  if (after.name !== before.name) {
+    answers.name = { label: after.name, value: after.name, other: true }
+    changes.push(`name it **${after.name}**`)
+  }
+  if (after.deploymentId !== before.deploymentId) {
+    answers.survey = { label: deploymentById(after.deploymentId).name, value: after.deploymentId }
+    changes.push(`use **${deploymentById(after.deploymentId).name}**`)
+  }
+  if (after.widgets.join(',') !== before.widgets.join(',')) {
+    const label = after.widgets.map((type) => WIDGET_LABELS[type]).join(', ') || 'No widgets'
+    answers.widgets = { label, value: after.widgets.join(','), other: true }
+    changes.push(after.widgets.length > 0 ? `show **${label}**` : 'start with a blank dashboard')
+  }
+  if (after.shareWith && after.shareWith !== before.shareWith) changes.push(`share it with **${after.shareWith}**`)
+  if (after.exportAs && after.exportAs !== before.exportAs) changes.push(`export it as ${after.exportAs.toUpperCase()}`)
+  if (changes.length === 0) return null
+
+  return {
+    flow: { ...flow, answers, shareWith: after.shareWith, exportAs: after.exportAs },
+    reply: `Got it. I'll ${changes.join(' and ')}.`,
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Main intent router (simulated model + function calling)             */
 /* ------------------------------------------------------------------ */
 
@@ -359,12 +420,12 @@ function capabilitiesTurn(): AgentTurn {
     blocks: [
       text(
         [
-          'I can run portal actions for you in plain language — 24 tools in total. I always know which page, dashboard, and filters you’re on.',
+          'I can run portal actions for you in plain language, using the page, dashboard, and filters you’re on.',
           '',
           ...lines,
           '',
-          'Anything that creates something shows a preview first. Deletes always need your confirmation. Every action is logged in Admin → Agent audit log.',
-          'For coaching on a people situation, switch to the **Coach** tab.',
+          'I check with you before I create or delete anything.',
+          'I can also coach you through a people situation, like giving feedback or preparing a team meeting.',
         ].join('\n'),
       ),
     ],
@@ -403,13 +464,33 @@ function fallbackTurn(original: string): AgentTurn {
   }
 }
 
-function needDashboardTurn(action: string): AgentTurn {
-  const dashboards = loadDashboards().slice(0, 4)
+/** These act on what is open on screen, so the dashboard has to be opened first. */
+const NEEDS_OPEN_DASHBOARD = ['filter', 'clear filters', 'save a filter', 'rename a tab']
+
+function askForDashboard(action: string, original: string): AgentTurn {
+  const dashboards = loadVisibleDashboards().slice(0, 4)
+  if (NEEDS_OPEN_DASHBOARD.includes(action)) {
+    return {
+      thinking: ['Reading the page'],
+      blocks: [
+        text(`Open a dashboard first, then ask me to ${action} again.`),
+        { kind: 'actions', actions: dashboards.slice(0, 3).map((dashboard) => ({ kind: 'navigate' as const, label: dashboard.name, href: `/lifecycle/analytics/${dashboard.id}` })) },
+      ],
+    }
+  }
+  const request = original.trim().replace(/[.?!]+$/, '')
+  const newName = action === 'rename' ? extractRenameTarget(original) : null
   return {
-    thinking: ['Reading page context'],
+    thinking: ['Reading the page'],
     blocks: [
-      text(`Which dashboard should I ${action}? You're not on a dashboard right now.`),
-      { kind: 'options', options: dashboards.map((dashboard) => ({ label: dashboard.name, send: `${action} on ${dashboard.name}` })) },
+      {
+        kind: 'options',
+        title: 'Which dashboard do you mean?',
+        options: dashboards.map((dashboard) => ({
+          label: dashboard.name,
+          send: newName ? `Rename ${dashboard.name} to ${newName}` : `${request} on ${dashboard.name}`,
+        })),
+      },
     ],
   }
 }
@@ -417,6 +498,7 @@ function needDashboardTurn(action: string): AgentTurn {
 export function runAgentTurn(original: string, ctx: AgentPageContext, memory: AgentMemory): { turn: AgentTurn; memory: AgentMemory } {
   const t = normalize(original)
   let mem: AgentMemory = { ...memory }
+  const needDashboardTurn = (action: string) => askForDashboard(action, original)
 
   if (!t) return { turn: { thinking: [], blocks: [text('What would you like me to do?')] }, memory: mem }
 
@@ -532,8 +614,8 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
         turn: {
           thinking: ['Reading page context'],
           blocks: [
-            text(widgets.length > 0 ? `Which widget should I remove from **${dashboard.name}**?` : `**${dashboard.name}** has no widgets on this tab.`),
-            ...(widgets.length > 0 ? [{ kind: 'options' as const, options: widgets.slice(0, 5).map((item) => ({ label: item.title, send: `Remove the ${item.title} widget` })) }] : []),
+            ...(widgets.length > 0 ? [] : [text(`**${dashboard.name}** has no widgets on this tab.`)]),
+            ...(widgets.length > 0 ? [{ kind: 'options' as const, title: `Which widget should I remove from ${dashboard.name}?`, options: widgets.slice(0, 5).map((item) => ({ label: item.title, send: `Remove the ${item.title} widget` })) }] : []),
           ],
         },
         memory: mem,
@@ -560,19 +642,34 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
   }
 
   /* Create dashboard (+ chain) */
-  if (has(t, ['create', 'new', 'build', 'make', 'set up']) && has(t, ['dashboard']) && !has(t, ['duplicate', 'copy', 'clone'])) {
+  if (has(t, ['create', 'generate', 'new', 'build', 'make', 'set up']) && has(t, ['dashboard']) && !has(t, ['duplicate', 'copy', 'clone'])) {
     const deploymentId = detectDeployment(original)
-    if (!deploymentId) {
-      const unknown = mentionsUnknownSurvey(original)
+    if (!deploymentId || scanTypes.length === 0) {
+      const period = original.match(/\bQ[1-4]\b/i)?.[0].toUpperCase() ?? null
+      const unknown = deploymentId ? null : mentionsUnknownSurvey(original)
+      const unknownSurvey = unknown && !/^(Q[1-4]|\d{4})\b/i.test(unknown) ? unknown : null
+      const target = deploymentId ? ` for ${deploymentById(deploymentId).name}` : period ? ` for ${period}` : ''
       return {
         turn: {
-          thinking: ['Reading page context', 'Looking up your surveys'],
+          working: 'I am working to generate a new dashboard',
+          thinking: ['Reading your request', 'Looking up your surveys', 'Checking dashboard names already in use', 'Preparing a few questions'],
           blocks: [
-            text(unknown ? `I couldn't find a survey called “${unknown}”. Which survey should the dashboard use?` : 'Which survey should the new dashboard use?'),
-            { kind: 'options', options: AGENT_DEPLOYMENTS.slice(0, 5).map((deployment) => ({ label: deployment.name, send: `${original.replace(/[.?!]$/, '')} for ${deployment.name}` })) },
+            text(
+              unknownSurvey
+                ? `I couldn't find a survey called “${unknownSurvey}”, so I'll ask which one to use.`
+                : `Perfect, I will generate a new dashboard${target}`,
+            ),
           ],
+          flow: buildDashboardFlow({
+            period: deploymentId ? null : period,
+            name: extractName(original),
+            deploymentId,
+            widgets: scanTypes,
+            shareWith: has(t, ['share']) ? detectGroup(original) ?? 'HR Leadership' : undefined,
+            exportAs: has(t, ['export']) ? (has(t, ['pdf']) ? 'pdf' : 'pptx') : undefined,
+          }),
         },
-        memory: mem,
+        memory: { ...mem, pendingPreview: undefined, lastDeploymentId: deploymentId ?? mem.lastDeploymentId },
       }
     }
     const deployment = deploymentById(deploymentId)
@@ -618,8 +715,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
         turn: {
           thinking: ['Reading page context', 'Looking up share groups'],
           blocks: [
-            text(`Who should I share **${dashboard.name}** with?`),
-            { kind: 'options', options: SHARE_GROUPS.slice(0, 4).map((item) => ({ label: item, send: `Share ${dashboard.name} with ${item}` })) },
+            { kind: 'options', title: `Who should I share ${dashboard.name} with?`, options: SHARE_GROUPS.slice(0, 4).map((item) => ({ label: item, send: `Share ${dashboard.name} with ${item}` })) },
           ],
         },
         memory: mem,
@@ -649,7 +745,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
       turn: {
         thinking: thinkingFor('share_dashboard'),
         blocks: [
-          text(`Done — **${dashboard.name}** is now shared with **${group}**. It's shared with ${sharedWith.length} group${sharedWith.length === 1 ? '' : 's'} in total: ${sharedWith.join(', ')}.`),
+          done('Shared dashboard', `**${dashboard.name}** is now shared with **${group}**.${sharedWith.length > 1 ? ` It's shared with ${sharedWith.length} groups in total: ${sharedWith.join(', ')}.` : ''}`),
           { kind: 'tools', calls: [call] },
           { kind: 'actions', actions: [{ kind: 'navigate', label: 'Open dashboard', href: `/lifecycle/analytics/${dashboard.id}` }] },
         ],
@@ -669,7 +765,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
     return {
       turn: {
         thinking: thinkingFor('rename_tab'),
-        blocks: [text(result.ok ? `Renamed the **${ctx.tabName}** tab to **${name}**.` : `I couldn't rename the tab — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
+        blocks: [result.ok ? done('Renamed tab', `**${ctx.tabName}** is now called **${name}**.`) : text(`I couldn't rename the tab — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
         effects: result.ok ? reloadEffects(ctx, dashboard.id, ctx.tabId) : [],
       },
       memory: mem,
@@ -695,7 +791,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
       turn: {
         thinking: thinkingFor('rename_dashboard'),
         blocks: result.ok
-          ? [text(`Renamed **${dashboard.name}** to **${name}**.`), { kind: 'tools', calls: [call] }]
+          ? [done('Renamed dashboard', `**${dashboard.name}** is now called **${name}**.`), { kind: 'tools', calls: [call] }]
           : [
               text(`I couldn't rename the dashboard — ${result.error?.message}. Try a different name?`),
               { kind: 'tools', calls: [call] },
@@ -839,7 +935,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
       return {
         turn: {
           thinking: ['Reading page context'],
-          blocks: [text('Which widget should I add?'), { kind: 'options', options: (['text_analysis', 'enps', 'heatmap', 'driver_analysis'] as WidgetType[]).map((type) => ({ label: WIDGET_LABELS[type], send: `Add a ${WIDGET_LABELS[type]} widget` })) }],
+          blocks: [{ kind: 'options', title: 'Which widget should I add?', options: (['text_analysis', 'enps', 'heatmap', 'driver_analysis'] as WidgetType[]).map((type) => ({ label: WIDGET_LABELS[type], send: `Add a ${WIDGET_LABELS[type]} widget` })) }],
         },
         memory: mem,
       }
@@ -874,7 +970,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
     mem.lastDeploymentId = deploymentId
     if (!result.ok) return { turn: { thinking: thinkingFor('get_response_rate'), blocks: [text(`${result.error?.message}.`), { kind: 'tools', calls: [call] }] }, memory: mem }
     const data = result.data as { name: string; rate: number; completed?: number; sent?: number; lowestLevel?: string; lowestRate?: number; status: string }
-    const lines = [`**${data.name}** has a **${data.rate}%** response rate${data.completed != null ? ` (${data.completed} of ${data.sent} invited)` : ''}. It's ${data.status === 'closed' ? 'closed' : 'still collecting responses'}.`]
+    const lines = [`The response rate for **${data.name}** is **${data.rate}%**${data.completed != null ? ` (${data.completed} of ${data.sent} invited)` : ''}. It's ${data.status === 'closed' ? 'closed' : 'still collecting responses'}.`]
     if (data.lowestLevel) lines.push(`The lowest group is **${data.lowestLevel}** at ${data.lowestRate}%.`)
     return {
       turn: {
@@ -897,7 +993,7 @@ export function runAgentTurn(original: string, ctx: AgentPageContext, memory: Ag
         blocks: [
           text(
             biggest
-              ? `${drops.length} of ${rows.length} drivers dropped since ${previousLabel}. The biggest fall is **${biggest.label}**, down ${Math.abs(biggest.delta)} points to ${biggest.current}% favorable${Math.abs(biggest.delta) > 5 ? ' — past the 5-point threshold that triggers a Coach nudge' : ''}.`
+              ? `${drops.length} of ${rows.length} drivers dropped since ${previousLabel}. The biggest fall is **${biggest.label}**, down ${Math.abs(biggest.delta)} points to ${biggest.current}% favorable${Math.abs(biggest.delta) > 5 ? ' — past the 5-point threshold that triggers a nudge' : ''}.`
               : `No drivers dropped since ${previousLabel}.`,
           ),
           { kind: 'stats', items: [...rows].sort((a, b) => a.delta - b.delta).map((row) => ({ label: row.label, value: `${row.current}% (${fmtDelta(row.delta)})`, tone: row.delta <= -5 ? 'negative' : row.delta < 0 ? 'neutral' : 'positive' })) },
@@ -1083,7 +1179,7 @@ export function commitPreview(preview: PreviewPayload, ctx: AgentPageContext, me
         const retry: PreviewPayload = { ...preview, name: suggestion }
         return {
           turn: {
-            thinking: ['Calling create_dashboard'],
+            thinking: [TOOL_STEP_LABELS.create_dashboard],
             blocks: [text(`I couldn't create the dashboard — ${result.error?.message}. Try a different name? I've suggested one below.`), { kind: 'tools', calls: [call] }, previewBlock(retry)],
           },
           memory: { ...mem, pendingPreview: retry },
@@ -1093,9 +1189,9 @@ export function commitPreview(preview: PreviewPayload, ctx: AgentPageContext, me
       mem.lastDashboardId = id
       return {
         turn: {
-          thinking: ['Calling create_dashboard'],
+          thinking: [TOOL_STEP_LABELS.create_dashboard],
           blocks: [
-            text(`Dashboard **${preview.name}** created with ${preview.widgets.length} widget${preview.widgets.length === 1 ? '' : 's'}${preview.widgets.length > 0 ? `: ${preview.widgets.map((type) => WIDGET_LABELS[type]).join(', ')}` : ''}.`),
+            done('Created dashboard', `**${preview.name}** uses ${deploymentById(preview.deploymentId).name} data${preview.widgets.length > 0 ? ` and shows ${preview.widgets.map((type) => WIDGET_LABELS[type]).join(', ')}` : ' and is blank for now'}. Only you can see it until you share it.`),
             { kind: 'tools', calls: [call] },
             { kind: 'actions', actions: [{ kind: 'navigate', label: 'Open dashboard', href: result.deepLink ?? `/lifecycle/analytics/${id}`, primary: true }] },
             ...sourcesBlock([{ label: `${deploymentById(preview.deploymentId).name} → ${preview.name}`, href: result.deepLink ?? `/lifecycle/analytics/${id}` }]),
@@ -1113,10 +1209,10 @@ export function commitPreview(preview: PreviewPayload, ctx: AgentPageContext, me
       mem.lastDashboardId = preview.dashboardId
       return {
         turn: {
-          thinking: ['Calling add_widget'],
+          thinking: [TOOL_STEP_LABELS.add_widget],
           blocks: result.ok
             ? [
-                text(`Added ${preview.widgets.map((type) => `**${WIDGET_LABELS[type]}**`).join(' and ')} to **${preview.dashboardName}**${preview.dashboardId === ctx.dashboardId ? ' — scroll down to see it.' : '.'}`),
+                done(preview.widgets.length === 1 ? 'Added widget' : 'Added widgets', `${preview.widgets.map((type) => `**${WIDGET_LABELS[type]}**`).join(' and ')} ${preview.widgets.length === 1 ? 'is' : 'are'} now on **${preview.dashboardName}**${preview.dashboardId === ctx.dashboardId ? '. Scroll down to see the change.' : '.'}`),
                 { kind: 'tools', calls: [call] },
                 ...(preview.dashboardId !== ctx.dashboardId ? [{ kind: 'actions' as const, actions: [{ kind: 'navigate' as const, label: 'Open dashboard', href: result.deepLink ?? `/lifecycle/analytics/${preview.dashboardId}`, primary: true }] }] : []),
                 { kind: 'options', options: [{ label: 'Make it full width', send: 'Make it full width' }, { label: 'Move it to the top', send: 'Move it to the top' }] },
@@ -1131,13 +1227,13 @@ export function commitPreview(preview: PreviewPayload, ctx: AgentPageContext, me
       const { result, call } = run('duplicate_dashboard', { dashboard_id: preview.sourceId, name: preview.name }, ctx)
       if (!result.ok) {
         const retry: PreviewPayload = { ...preview, name: `${preview.name} 2` }
-        return { turn: { thinking: ['Calling duplicate_dashboard'], blocks: [text(`I couldn't duplicate it — ${result.error?.message}. Try a different name?`), { kind: 'tools', calls: [call] }, previewBlock(retry)] }, memory: { ...mem, pendingPreview: retry } }
+        return { turn: { thinking: [TOOL_STEP_LABELS.duplicate_dashboard], blocks: [text(`I couldn't duplicate it — ${result.error?.message}. Try a different name?`), { kind: 'tools', calls: [call] }, previewBlock(retry)] }, memory: { ...mem, pendingPreview: retry } }
       }
       mem.lastDashboardId = String(result.data?.dashboard_id)
       return {
         turn: {
-          thinking: ['Calling duplicate_dashboard'],
-          blocks: [text(`Created **${preview.name}** with ${String(result.data?.widgets)} widgets copied from ${preview.sourceName}.`), { kind: 'tools', calls: [call] }, { kind: 'actions', actions: [{ kind: 'navigate', label: 'Open copy', href: result.deepLink ?? '/lifecycle/analytics/list', primary: true }] }],
+          thinking: [TOOL_STEP_LABELS.duplicate_dashboard],
+          blocks: [done('Duplicated dashboard', `**${preview.name}** has ${String(result.data?.widgets)} widgets copied from ${preview.sourceName}.`), { kind: 'tools', calls: [call] }, { kind: 'actions', actions: [{ kind: 'navigate', label: 'Open copy', href: result.deepLink ?? '/lifecycle/analytics/list', primary: true }] }],
           effects: ctx.pageType === 'dashboards' ? [{ kind: 'command', command: { type: 'reload-dashboards' } }] : [],
         },
         memory: mem,
@@ -1147,21 +1243,21 @@ export function commitPreview(preview: PreviewPayload, ctx: AgentPageContext, me
       const { result, call } = run('duplicate_widget', { dashboard_id: preview.dashboardId, widget_id: preview.widgetId, title: preview.title }, ctx)
       mem.lastWidgetId = String(result.data?.widget_id ?? preview.widgetId)
       return {
-        turn: { thinking: ['Calling duplicate_widget'], blocks: [text(result.ok ? `Duplicated **${preview.widgetTitle}** as **${preview.title}**.` : `I couldn't duplicate it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }], effects: result.ok ? reloadEffects(ctx, preview.dashboardId, ctx.tabId) : [] },
+        turn: { thinking: [TOOL_STEP_LABELS.duplicate_widget], blocks: [text(result.ok ? `Duplicated **${preview.widgetTitle}** as **${preview.title}**.` : `I couldn't duplicate it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }], effects: result.ok ? reloadEffects(ctx, preview.dashboardId, ctx.tabId) : [] },
         memory: mem,
       }
     }
     case 'add_tab': {
       const { result, call } = run('add_tab', { dashboard_id: preview.dashboardId, name: preview.name }, ctx)
       return {
-        turn: { thinking: ['Calling add_tab'], blocks: [text(result.ok ? `Added the **${preview.name}** tab to ${preview.dashboardName}. You'll find it in the tab bar at the bottom.` : `I couldn't add the tab — ${result.error?.message}.`), { kind: 'tools', calls: [call] }], effects: result.ok ? reloadEffects(ctx, preview.dashboardId, String(result.data?.tab_id)) : [] },
+        turn: { thinking: [TOOL_STEP_LABELS.add_tab], blocks: [result.ok ? done('Added tab', `**${preview.name}** is in the tab bar at the bottom of ${preview.dashboardName}.`) : text(`I couldn't add the tab — ${result.error?.message}.`), { kind: 'tools', calls: [call] }], effects: result.ok ? reloadEffects(ctx, preview.dashboardId, String(result.data?.tab_id)) : [] },
         memory: mem,
       }
     }
     case 'save_filter': {
       const { result, call } = run('save_filter', { dashboard_id: preview.dashboardId, name: preview.name, filters: preview.filters }, ctx)
       return {
-        turn: { thinking: ['Calling save_filter'], blocks: [text(result.ok ? `Saved **${preview.name}** (${preview.filters.map((item) => `${item.fieldLabel}: ${item.value}`).join(', ')}). Ask me to “apply ${preview.name}” any time.` : `I couldn't save the view — ${result.error?.message}.`), { kind: 'tools', calls: [call] }] },
+        turn: { thinking: [TOOL_STEP_LABELS.save_filter], blocks: [text(result.ok ? `Saved **${preview.name}** (${preview.filters.map((item) => `${item.fieldLabel}: ${item.value}`).join(', ')}). Ask me to “apply ${preview.name}” any time.` : `I couldn't save the view — ${result.error?.message}.`), { kind: 'tools', calls: [call] }] },
         memory: mem,
       }
     }
@@ -1186,8 +1282,8 @@ export function resolveConfirm(confirm: ConfirmPayload, accepted: boolean, ctx: 
     const onIt = ctx.dashboardId === confirm.dashboardId
     return {
       turn: {
-        thinking: ['Calling delete_dashboard'],
-        blocks: [text(result.ok ? `Deleted **${confirm.dashboardName}**${onIt ? ' — taking you back to Dashboards.' : '.'}` : `I couldn't delete it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
+        thinking: [TOOL_STEP_LABELS.delete_dashboard],
+        blocks: [result.ok ? done('Deleted dashboard', `**${confirm.dashboardName}** is gone.${onIt ? ' Taking you back to Dashboards.' : ''}`) : text(`I couldn't delete it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
         effects: result.ok ? (onIt ? [{ kind: 'navigate', href: '/lifecycle/analytics/list' }] : ctx.pageType === 'dashboards' ? [{ kind: 'command', command: { type: 'reload-dashboards' } }] : []) : [],
       },
       memory: { ...memory, lastDashboardId: undefined },
@@ -1196,8 +1292,8 @@ export function resolveConfirm(confirm: ConfirmPayload, accepted: boolean, ctx: 
   const { result, call } = run('remove_widget', { dashboard_id: confirm.dashboardId, widget_id: confirm.widgetId }, ctx)
   return {
     turn: {
-      thinking: ['Calling remove_widget'],
-      blocks: [text(result.ok ? `Removed **${confirm.widgetTitle}** from ${confirm.dashboardName}.` : `I couldn't remove it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
+      thinking: [TOOL_STEP_LABELS.remove_widget],
+      blocks: [result.ok ? done('Removed widget', `**${confirm.widgetTitle}** is no longer on ${confirm.dashboardName}.`) : text(`I couldn't remove it — ${result.error?.message}.`), { kind: 'tools', calls: [call] }],
       effects: result.ok ? reloadEffects(ctx, confirm.dashboardId, ctx.tabId) : [],
     },
     memory: { ...memory, lastWidgetId: undefined },

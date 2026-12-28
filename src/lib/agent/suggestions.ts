@@ -1,7 +1,9 @@
 import { mockTextAnalysisData } from '@/data/mock/analyticsData'
-import { AGENT_PROMPT_CATALOGUE, type PromptPageType } from '@/data/mock/exAgent'
+import { AGENT_PROMPT_CATALOGUE, COACH_START_PROMPTS, type PromptPageType } from '@/data/mock/exAgent'
+import { currentQuarterLabel } from '@/lib/agent/questionFlow'
 import type { AgentPageContext } from '@/lib/agent/types'
-import { getSurveys, loadDashboards } from '@/lib/mockDb'
+import { getSurveys } from '@/lib/mockDb'
+import { loadVisibleDashboards } from '@/lib/visibleDashboards'
 
 function placeholderValues(ctx: AgentPageContext): Record<string, string> {
   const surveys = getSurveys()
@@ -11,7 +13,7 @@ function placeholderValues(ctx: AgentPageContext): Record<string, string> {
   const negative = [...mockTextAnalysisData.topics]
     .filter((topic) => topic.mentions >= 20)
     .sort((a, b) => b.sentiment.negative / b.mentions - a.sentiment.negative / a.mentions)[0]
-  const other = loadDashboards().find((dashboard) => dashboard.id !== ctx.dashboardId)
+  const other = loadVisibleDashboards().find((dashboard) => dashboard.id !== ctx.dashboardId)
   return {
     survey_name: active?.title ?? 'Workplace Culture',
     closed_survey: closed?.title ?? 'Q1 Pulse',
@@ -32,6 +34,18 @@ function pageTypesFor(ctx: AgentPageContext): PromptPageType[] {
   if (ctx.pageType === 'action_plans') return ['action_plans']
   if (ctx.pageType === 'admin') return ['admin']
   return ['home']
+}
+
+/** The four prompts on the start screen: two for coaching, two for the current page. */
+export function startPrompts(ctx: AgentPageContext): string[] {
+  const portal =
+    ctx.pageType === 'dashboard' || ctx.pageType === 'action_plans'
+      ? suggestPrompts(ctx, 2)
+      : [
+          `Show the response rate for ${placeholderValues(ctx).survey_name}`,
+          `Generate a new dashboard for ${currentQuarterLabel()}`,
+        ]
+  return [...COACH_START_PROMPTS, ...portal]
 }
 
 /** Picks the top suggestions for the current page and fills placeholders with real values. */

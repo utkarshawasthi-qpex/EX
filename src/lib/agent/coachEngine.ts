@@ -54,10 +54,34 @@ function reflect(answer: string): string {
   return /^I\b/.test(clipped) ? clipped : clipped.charAt(0).toLowerCase() + clipped.slice(1)
 }
 
+const SECOND_PERSON: Record<string, string> = {
+  "i'm": "you're",
+  'i am': 'you are',
+  "i've": "you've",
+  "i'd": "you'd",
+  "i'll": "you'll",
+  'i was': 'you were',
+  i: 'you',
+  me: 'you',
+  my: 'your',
+  mine: 'yours',
+  myself: 'yourself',
+  "we're": "you're",
+  "we've": "you've",
+  we: 'you',
+  us: 'you',
+  our: 'your',
+}
+
+/** Says the user's words back to them: "I want to raise it" becomes "you want to raise it". */
+function reflectBack(answer: string): string {
+  return reflect(answer.replace(/’/g, "'")).replace(/\b(i'm|i am|i've|i'd|i'll|i was|we're|we've|myself|mine|our|my|me|we|us|i)\b/gi, (match) => SECOND_PERSON[match.toLowerCase()])
+}
+
 const ACKS = [
-  (answer: string) => `Thanks — that helps. So ${reflect(answer)}.`,
-  (answer: string) => `That's useful context. It sounds like ${reflect(answer)}.`,
-  (answer: string) => `Got it. ${reflect(answer).charAt(0).toUpperCase()}${reflect(answer).slice(1)} — that matters for what will work.`,
+  (answer: string) => `Thanks, that helps. So ${reflectBack(answer)}.`,
+  (answer: string) => `That's useful context. It sounds like ${reflectBack(answer)}.`,
+  (answer: string) => `Got it. ${reflectBack(answer).charAt(0).toUpperCase()}${reflectBack(answer).slice(1)}. That matters for what will work.`,
 ]
 
 function coachTrace(name: ToolName, args: Record<string, unknown>, ok: boolean, summary: string, latencyMs: number): ToolCallTrace {

@@ -1,9 +1,7 @@
 import type { CategoryKey } from '@/data/mock/categorySentimentData'
 import type { WidgetType } from '@/types'
 
-export const EX_AGENT_NAME = 'EX Agent'
-export const EX_COACH_NAME = 'Coach'
-export const EX_AGENT_MODEL_LABEL = 'GPT-4o · simulated'
+export const EX_AGENT_NAME = 'EX agent'
 export const EX_AGENT_PROMPT_VERSION = 'agent-system v2.0'
 export const EX_COACH_PROMPT_VERSION = 'coach-system v1.0'
 
@@ -298,6 +296,51 @@ export const EX_AGENT_TOOLS: ToolDefinition[] = [
 export const EX_AGENT_TOOL_BY_NAME = Object.fromEntries(
   EX_AGENT_TOOLS.map((tool) => [tool.name, tool]),
 ) as Record<ToolName, ToolDefinition>
+
+/** Plain-language step shown while a tool runs. */
+export const TOOL_STEP_LABELS: Record<ToolName, string> = {
+  create_dashboard: 'Creating the dashboard',
+  rename_dashboard: 'Renaming the dashboard',
+  duplicate_dashboard: 'Copying the dashboard',
+  delete_dashboard: 'Checking what would be deleted',
+  share_dashboard: 'Checking sharing permissions',
+  set_dashboard_filters: 'Updating the allowed filters',
+  add_widget: 'Setting up the widgets',
+  remove_widget: 'Finding the widget',
+  configure_widget: 'Updating the widget',
+  duplicate_widget: 'Copying the widget',
+  move_widget: 'Moving the widget',
+  get_widget_summary: 'Reading the widget',
+  apply_filter: 'Applying the filter',
+  save_filter: 'Saving the filters',
+  clear_filters: 'Clearing the filters',
+  add_tab: 'Adding the tab',
+  rename_tab: 'Renaming the tab',
+  export_pdf: 'Preparing the PDF',
+  export_pptx: 'Preparing the slides',
+  export_csv: 'Preparing the CSV',
+  get_response_rate: 'Looking up response rates',
+  get_topic_summary: 'Reading the comments',
+  get_sentiment_breakdown: 'Measuring sentiment',
+  get_driver_scores: 'Comparing driver scores',
+  create_initiative: 'Creating the initiative',
+  create_task: 'Adding the task',
+  link_initiative_to_driver: 'Linking the driver',
+}
+
+/** Starting points offered when a new dashboard request doesn't name any widgets. */
+export const DASHBOARD_CONTENT_OPTIONS: Array<{ label: string; widgets: WidgetType[] }> = [
+  { label: 'Engagement overview', widgets: ['response_rate', 'scorecard', 'enps'] },
+  { label: 'Comments and sentiment', widgets: ['text_analysis'] },
+  { label: 'Drivers and heatmap', widgets: ['driver_analysis', 'heatmap'] },
+  { label: 'Start with a blank dashboard', widgets: [] },
+]
+
+/** Coaching prompts on the start screen. They sit beside the portal prompts for the current page. */
+export const COACH_START_PROMPTS = [
+  'I want to give feedback to the team',
+  'Prepare a meeting that lands results of a survey',
+]
 
 export const WIDGET_LABELS: Record<WidgetType, string> = {
   response_rate: 'Response rate',

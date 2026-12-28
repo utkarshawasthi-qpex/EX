@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { EAP_RESOURCES, NUDGE_TRIGGER_LABELS } from '@/data/mock/exCoach'
-import type { ActionButton, AgentBlock, ChainStep, CoachApproachCard, ConfirmPayload, PreviewPayload, ToolCallTrace } from '@/lib/agent/types'
+import type { ActionButton, AgentBlock, ChainStep, ChoiceOption, CoachApproachCard, ConfirmPayload, PreviewPayload, ToolCallTrace } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
 import { PreviewCard } from './PreviewCard'
 import { RichText, StreamingText } from './RichText'
@@ -10,6 +10,8 @@ import { WuButton } from './wu'
 
 export type BlockHandlers = {
   disabled: boolean
+  /** Only the latest reply can still be answered. */
+  isLatest: boolean
   onSend: (text: string) => void
   onNavigate: (href: string) => void
   onAction: (action: ActionButton) => void
@@ -30,23 +32,15 @@ const CATEGORY_STYLE: Record<string, string> = {
 
 function ToolTraces({ calls }: { calls: ToolCallTrace[] }) {
   const [open, setOpen] = useState(false)
-  // Pending traces mean "waiting on you" (preview/confirm) — don't show them as errors.
-  const visible = calls.filter((call) => call.status !== 'pending')
+  // Successful calls are already covered by the steps and the result, so only failures show here.
+  const visible = calls.filter((call) => call.status === 'error' || call.status === 'permission_denied')
   if (visible.length === 0) return null
 
-  const failed = visible.some((call) => call.status !== 'success')
-  const label =
-    visible.length === 1
-      ? failed
-        ? `Couldn't complete ${visible[0].name.replace(/_/g, ' ')}`
-        : `Used ${visible[0].name.replace(/_/g, ' ')}`
-      : failed
-        ? `${visible.length} actions — one failed`
-        : `Used ${visible.length} actions`
+  const label = visible.length === 1 ? `Couldn't complete ${visible[0].name.replace(/_/g, ' ')}` : `${visible.length} actions failed`
   return (
     <div className="rounded-lg border border-gray-100 bg-gray-50/80 text-xs">
       <button type="button" className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-gray-500 hover:text-gray-800" onClick={() => setOpen((current) => !current)}>
-        <span className={cn('text-sm', failed ? 'wm-error text-red-500' : 'wm-check-circle text-green-600')} aria-hidden />
+        <span className="wm-error text-sm text-red-500" aria-hidden />
         <span className="font-medium text-gray-600">{label}</span>
         <span className={cn('ml-auto text-base text-gray-400', open ? 'wm-expand-less' : 'wm-expand-more')} aria-hidden />
       </button>
@@ -66,6 +60,58 @@ function ToolTraces({ calls }: { calls: ToolCallTrace[] }) {
           ))}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+function ActionRequiredCard({ title, options, disabled, isLatest, onSend }: { title: string; options: ChoiceOption[]; disabled: boolean; isLatest: boolean; onSend: (text: string) => void }) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const [skipped, setSkipped] = useState(false)
+  const choice = options.find((option) => option.label === selected)
+
+  if (!isLatest || skipped) {
+    return (
+      <p className="text-sm text-[#545E6B]">
+        {title}
+        {skipped ? ' Skipped.' : ''}
+      </p>
+    )
+  }
+  return (
+    <div className="rounded-md border border-[#B9CBEF] bg-white px-3 py-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm text-gray-900">{title}</p>
+        <button type="button" aria-label="Dismiss" disabled={disabled} onClick={() => setSkipped(true)} className="rounded p-0.5 text-[#545E6B] hover:bg-[#F0F4FA]">
+          <span className="wm-close block text-base leading-none" aria-hidden />
+        </button>
+      </div>
+      <div role="radiogroup" aria-label={title} className="mt-1.5 flex flex-col gap-0.5">
+        {options.map((option) => (
+          <label key={option.label} className={cn('flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-[#F5F8FF]', selected === option.label ? 'font-semibold text-gray-900' : 'text-[#545E6B]')}>
+            <input type="radio" name={title} checked={selected === option.label} disabled={disabled} onChange={() => setSelected(option.label)} className="size-3.5 accent-[#1B87E6]" />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-end">
+        <WuButton size="sm" disabled={disabled} onClick={() => (choice ? onSend(choice.send) : setSkipped(true))}>
+          {choice ? 'Continue' : 'Skip'}
+        </WuButton>
+      </div>
+    </div>
+  )
+}
+
+function ResultCard({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="rounded-lg border border-[#B9CBEF] bg-white px-3 py-2.5">
+      <p className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+        <span className="wm-check-circle text-lg leading-none text-green-700" aria-hidden />
+        {title}
+      </p>
+      <div className="mt-1.5 text-sm leading-5 text-[#545E6B]">
+        <RichText text={description} />
+      </div>
     </div>
   )
 }
@@ -170,7 +216,7 @@ function Approaches({ approaches, disabled, onSend }: { approaches: CoachApproac
   const [expanded, setExpanded] = useState<number | null>(null)
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="flex flex-col gap-2">
         {approaches.map((approach) => {
           const active = selected.includes(approach.index)
           const open = expanded === approach.index
@@ -190,7 +236,6 @@ function Approaches({ approaches, disabled, onSend }: { approaches: CoachApproac
               className={cn(
                 'rounded-xl border bg-white px-3 py-3 text-left transition-colors',
                 active ? 'border-[#1A73E8] bg-[#F8FAFE]' : 'border-gray-200 hover:border-gray-300',
-                open && 'sm:col-span-3',
               )}
             >
               <span className="flex items-center gap-2">
@@ -262,7 +307,7 @@ function SessionFeedback({ block, disabled, onFeedback, onNewSession }: { block:
           {block.flagged ? 'Flagged for review' : 'Flag'}
         </button>
       </div>
-      {block.rating ? <p className="mt-2 text-xs text-gray-500">Thanks — your feedback helps improve the Coach.</p> : null}
+      {block.rating ? <p className="mt-2 text-xs text-gray-500">Thanks, your feedback helps improve the EX agent.</p> : null}
       <div className="mt-2 border-t border-gray-100 pt-2">
         <WuButton variant="secondary" size="sm" disabled={disabled} onClick={onNewSession}>
           Start a new session
@@ -272,10 +317,12 @@ function SessionFeedback({ block, disabled, onFeedback, onNewSession }: { block:
   )
 }
 
-export function MessageBlock({ block, index, streaming, onStreamDone, handlers }: { block: AgentBlock; index: number; streaming: boolean; onStreamDone: () => void; handlers: BlockHandlers }) {
+export function MessageBlock({ block, index, streaming, handlers }: { block: AgentBlock; index: number; streaming: boolean; handlers: BlockHandlers }) {
   switch (block.kind) {
     case 'text':
-      return <div className="text-sm leading-relaxed text-gray-800">{streaming ? <StreamingText text={block.text} onDone={onStreamDone} /> : <RichText text={block.text} />}</div>
+      return <div className="text-[15px] leading-6 text-gray-800">{streaming ? <StreamingText text={block.text} /> : <RichText text={block.text} />}</div>
+    case 'result':
+      return <ResultCard title={block.title} description={block.description} />
     case 'stats':
       return (
         <div className="grid grid-cols-2 gap-1.5">
@@ -323,6 +370,11 @@ export function MessageBlock({ block, index, streaming, onStreamDone, handlers }
     case 'tools':
       return <ToolTraces calls={block.calls} />
     case 'options':
+      if (block.title) {
+        return <ActionRequiredCard title={block.title} options={block.options} disabled={handlers.disabled} isLatest={handlers.isLatest} onSend={handlers.onSend} />
+      }
+      // Quick replies belong to the latest message. Older ones would answer the wrong question.
+      if (!handlers.isLatest) return null
       return (
         <div className="flex flex-wrap gap-1.5">
           {block.options.map((option) => (
@@ -376,7 +428,7 @@ export function MessageBlock({ block, index, streaming, onStreamDone, handlers }
     case 'steps':
       return <StepList title={block.title} steps={block.steps} />
     case 'approaches':
-      return <Approaches approaches={block.approaches} disabled={handlers.disabled} onSend={handlers.onSend} />
+      return <Approaches approaches={block.approaches} disabled={handlers.disabled || !handlers.isLatest} onSend={handlers.onSend} />
     case 'plan':
       return (
         <div className="rounded-lg border border-gray-200 bg-white px-3 py-2.5">

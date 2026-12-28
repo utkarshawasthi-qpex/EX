@@ -50,6 +50,7 @@ import {
 } from '@/lib/mockDb'
 import { normalizeDashboardFilterScope } from '@/lib/portalAccess'
 import { getCurrentUser } from '@/lib/userContext'
+import { loadVisibleDashboards } from '@/lib/visibleDashboards'
 import type { AgentSurface, QuoteItem, SourceRef, ToolResult } from '@/lib/agent/types'
 import type { ActiveFilter, Dashboard, DashboardTab, DashboardWidget, WidgetType } from '@/types'
 import type { EmpowerInitiativeRecord, InitiativeTask } from '@/types/empowerIntegration'
@@ -116,7 +117,7 @@ export function dashboardNameTaken(name: string, exceptId?: string) {
 }
 
 export function findDashboardWithWidget(type: WidgetType, preferId?: string): { dashboardId: string; widgetId: string; name: string } | null {
-  const dashboards = loadDashboards()
+  const dashboards = loadVisibleDashboards()
   const ordered = preferId
     ? [...dashboards.filter((item) => item.id === preferId), ...dashboards.filter((item) => item.id !== preferId)]
     : dashboards

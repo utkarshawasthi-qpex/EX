@@ -93,7 +93,7 @@ export const mockHeatmapData = {
 
 export const mockResponseRateData = {
   surveyName: 'Workplace Culture',
-  overview: { sent: 500, completed: 500, pending: 0, rate: 100 },
+  overview: { sent: 500, completed: 434, pending: 66, rate: 87 },
   byLevel: [
     { level: 'IC', sent: 250, completed: 205, pending: 45, rate: 82 },
     { level: 'Manager', sent: 120, completed: 109, pending: 11, rate: 91 },

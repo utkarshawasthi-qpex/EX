@@ -41,6 +41,7 @@ import { seedDefaultDashboardsIfNeeded } from '@/lib/seedDashboards'
 import { activeFiltersToLabels } from '@/lib/dashboardFilters'
 import { mergeActiveFilters } from '@/lib/publicShareLinks'
 import { getCurrentUser } from '@/lib/userContext'
+import { filterVisibleDashboards } from '@/lib/visibleDashboards'
 import { cn } from '@/lib/utils'
 import type { ActiveFilter, Dashboard, DashboardTab, DashboardWidget, FilterField, WidgetType } from '@/types'
 import { getDashboardCapabilities } from '@/types'
@@ -79,11 +80,7 @@ function createEmptyTab(order: number): DashboardTab {
 }
 
 function canAccessDashboard(dashboard: Dashboard): boolean {
-  const currentUser = getCurrentUser()
-  if (currentUser.role === 'hr_admin' && !currentUser.isImpersonating) {
-    return true
-  }
-  return dashboard.access === 'global'
+  return filterVisibleDashboards([dashboard]).length > 0
 }
 
 function applyLayoutToWidgets(widgets: DashboardWidget[], layout: Layout): DashboardWidget[] {
